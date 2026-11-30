@@ -21,7 +21,9 @@ import { EntitlementsBanner } from "@/components/entitlements-bar";
  */
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
     const search = useSearchParams();
-    const popout = String(search?.get("popout") ?? "").trim() === "1";
+    const pathname = usePathname();
+    // /tickets/<id>/popout is the conversation of a ticket in its own window: no menus, like ?popout=1.
+    const popout = String(search?.get("popout") ?? "").trim() === "1" || /^\/tickets\/[^/]+\/popout\/?$/.test(pathname ?? "")
 
     if (popout) {
         return <div className="min-h-screen w-full">{children}</div>;
@@ -44,7 +46,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 function SidebarVisibility({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const search = useSearchParams();
-    const popout = String(search?.get("popout") ?? "").trim() === "1";
+    const popout = String(search?.get("popout") ?? "").trim() === "1" || /^\/tickets\/[^/]+\/popout\/?$/.test(pathname ?? "")
 
     // Extra safety: if popout is set, never render sidebar or top padding
     if (popout) {
