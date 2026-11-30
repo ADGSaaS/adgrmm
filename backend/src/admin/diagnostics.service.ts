@@ -192,7 +192,7 @@ export class DiagnosticsService {
             configured: true,
             enabled: m.enabled,
             source: m.source,
-            connected: m.source === "imap" ? true : !!m.refresh_token,
+            connected: m.source === "imap" ? true : m.source === "graph" ? !!(m.tenant_id && m.client_id && m.client_secret && m.mailbox_address) : !!m.refresh_token,
             address: m.mailbox_address || null,
             lastPolledAt: m.last_polled_at?.toISOString() ?? null,
             lastError: m.last_error,

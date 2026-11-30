@@ -1139,6 +1139,8 @@ Steps:
 5. Reply to it as staff. Check your personal inbox gets the reply, and the From address and subject look right.
 6. Reply to that email and check your reply is added to the same ticket, not a new one.
 7. Open a ticket in the client portal as a customer (see 5.2), then reply as staff; the email should go to that portal person first.
+8. For a Microsoft 365 shared mailbox choose Shared mailbox / app-only (Microsoft Graph) and follow docs/changes/mailbox.md. Press Test connection before turning it on.
+9. Reply two or three times and check in your mail program that all messages sit in one conversation.
 Expected result: Email becomes a ticket with its attachment; staff replies arrive by email; your answer to them lands on the same ticket.
 Report if: No ticket appears after 10 minutes; the replies create duplicate tickets; replies go to the wrong person; sign-in to Microsoft 365 or IMAP fails. Include the exact error shown on the Support Mailbox page.
 
