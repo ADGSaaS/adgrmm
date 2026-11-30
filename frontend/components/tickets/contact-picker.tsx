@@ -9,6 +9,9 @@ import { Input } from "@/components/ui/input";
 import { jfetch } from "@/lib/api";
 
 export type TicketContact = { id: string; clientId: string; name: string; jobTitle: string | null; email: string | null; phone: string | null; mobile: string | null; role: string; isPrimary: boolean };
+/** A line of the list: a person on the contact list, or one only earlier tickets know (id null; choosing them adds them). */
+type Row = Omit<TicketContact, "id"> & { id: string | null; source?: "contact" | "ticket"; ticketCount?: number };
+const looksLikeEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
 
 const messageOf = (e: unknown) => {
     const raw = e instanceof Error ? e.message : "Something went wrong.";
@@ -36,7 +39,7 @@ export default function ContactPicker({
 }) {
     const [text, setText] = React.useState("");
     const [q, setQ] = React.useState("");
-    const [items, setItems] = React.useState<TicketContact[]>([]);
+    const [items, setItems] = React.useState<Row[]>([]);
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [adding, setAdding] = React.useState(false);
@@ -56,7 +59,7 @@ export default function ContactPicker({
         const ac = new AbortController();
         setBusy(true);
         setError(null);
-        jfetch<{ items: TicketContact[] }>(`/api/ticket-contacts?clientId=${encodeURIComponent(clientId)}${q ? `&q=${encodeURIComponent(q)}` : ""}`, { signal: ac.signal })
+        jfetch<{ items: Row[] }>(`/api/ticket-contacts?clientId=${encodeURIComponent(clientId)}&known=1${q ? `&q=${encodeURIComponent(q)}` : ""}`, { signal: ac.signal })
             .then((r) => {
                 if (!ac.signal.aborted) setItems(r.items);
             })
@@ -72,6 +75,17 @@ export default function ContactPicker({
     }, [clientId, q]);
 
     if (!clientId) return <p className="text-sm text-muted-foreground">Choose the customer first: their contacts are listed here.</p>;
+
+    /** Choosing a person only tickets know adds them to the customer's contact list first. */
+    async function choose(row: Row) {
+        if (row.id) return onPick(row as TicketContact);
+        setError(null);
+        try {
+            onPick(await jfetch<TicketContact>("/api/ticket-contacts", { method: "POST", body: { clientId, name: row.name, email: row.email ?? "", phone: row.phone ?? "" } }));
+        } catch (e) {
+            setError(messageOf(e));
+        }
+    }
 
     async function create() {
         setError(null);
@@ -96,25 +110,31 @@ export default function ContactPicker({
         <div className="grid gap-2">
             {!adding ? (
                 <>
-                    <Input id={`${idPrefix}-q`} type="search" aria-label="Search this customer's contacts" placeholder="Search by name, email or phone" value={text} onChange={(e) => setText(e.target.value)} autoFocus={autoFocus} autoComplete="off" />
+                    <Input id={`${idPrefix}-q`} type="search" aria-label="Search this customer's contacts" placeholder="Type a name or an email address" value={text} onChange={(e) => setText(e.target.value)} autoFocus={autoFocus} autoComplete="off" />
                     <ul aria-label="Contacts" aria-busy={busy || undefined} className="max-h-56 divide-y overflow-y-auto rounded-md border text-sm">
                         {items.map((c) => (
-                            <li key={c.id}>
-                                <button type="button" onClick={() => onPick(c)} className="flex w-full flex-col px-3 py-2 text-left hover:bg-accent focus:bg-accent focus:outline-none">
+                            <li key={c.id ?? `t:${c.email}`}>
+                                <button type="button" onClick={() => void choose(c)} className="flex w-full flex-col px-3 py-2 text-left hover:bg-accent focus:bg-accent focus:outline-none">
                                     <span className="font-medium">
                                         {c.name}
                                         {c.isPrimary ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">Main contact</span> : null}
+                                        {!c.id ? <span className="ml-2 rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-sky-700 dark:text-sky-300">From earlier tickets</span> : null}
                                     </span>
-                                    <span className="text-xs text-muted-foreground">{[c.jobTitle, c.email, c.phone || c.mobile].filter(Boolean).join(" · ") || "No email or phone"}</span>
+                                    <span className="text-xs text-muted-foreground">{[c.jobTitle, c.email, c.phone || c.mobile, c.ticketCount ? `${c.ticketCount} ${c.ticketCount === 1 ? "ticket" : "tickets"}` : null].filter(Boolean).join(" · ") || "No email or phone"}</span>
                                 </button>
                             </li>
                         ))}
                         {!busy && items.length === 0 ? <li className="px-3 py-3 text-muted-foreground">{q ? "No contact matches." : "This customer has no contacts yet."}</li> : null}
                         {busy && items.length === 0 ? <li className="px-3 py-3 text-muted-foreground">Searching…</li> : null}
                     </ul>
+                    {canAdd && !busy && looksLikeEmail(text.trim()) && !items.some((i) => (i.email ?? "").toLowerCase() === text.trim().toLowerCase()) ? (
+                        <Button type="button" variant="secondary" size="sm" className="justify-start gap-1" onClick={() => { setAdding(true); setDraft({ name: "", email: text.trim(), phone: "" }); }}>
+                            <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add {text.trim()} as a new person
+                        </Button>
+                    ) : null}
                     {canAdd ? (
                         <div>
-                            <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => { setAdding(true); setDraft({ name: text.trim(), email: "", phone: "" }); }}>
+                            <Button type="button" variant="outline" size="sm" className="gap-1" onClick={() => { setAdding(true); setDraft({ name: looksLikeEmail(text.trim()) ? "" : text.trim(), email: looksLikeEmail(text.trim()) ? text.trim() : "", phone: "" }); }}>
                                 <UserPlus className="h-3.5 w-3.5" aria-hidden /> Add a new contact
                             </Button>
                         </div>

@@ -79,7 +79,7 @@ export function useServiceDeskFilters() {
         </>
     ) : null;
 
-    return { qs, active: qs.length > 0, controls, counts, queues: counts?.queues ?? [] };
+    return { qs, active: qs.length > 0, controls, counts, queues: counts?.queues ?? [], view, setView, queue, setQueue, sla, setSla };
 }
 
 type Notice = { id: string; kind: string; title: string; body: string; ticketId: string | null; createdAt: string };

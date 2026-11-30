@@ -117,6 +117,7 @@ const CustomFieldsTab = dynamic(() => import("./tabs/CustomFieldsTab"));
 const SlaTab = dynamic(() => import("./tabs/SlaTab"));
 const QueuesTab = dynamic(() => import("./tabs/QueuesTab"));
 const TicketEmailsTab = dynamic(() => import("./tabs/TicketEmailsTab"));
+const EscalationTab = dynamic(() => import("./tabs/EscalationTab"));
 const TicketingTab = dynamic(() => import("./tabs/TicketingTab"));
 const SecretsTab = dynamic(() => import("./tabs/SecretsTab"));
 // The administrator's view of everyone's sessions (people manage their own under Account)
@@ -246,6 +247,7 @@ const ADMIN_TAB_PERMS: Record<string, string | string[]> = {
     sla: "settings.read",
     queues: "settings.read",
     ticket_emails: "settings.read",
+    escalation: "settings.read",
     ticketing: "tickets.read",
     recurring_tickets: "tickets.read",
     reports: "admin.access",
@@ -285,6 +287,7 @@ const VISIBLE_ADMIN_TABS: ReadonlySet<string> = new Set([
     "sla",
     "queues",
     "ticket_emails",
+    "escalation",
     "recurring_tickets",
     "audit",
     "demo",
@@ -394,6 +397,7 @@ export default function AdministrationPage() {
                     { v: "sla", label: "SLA", Icon: CalendarClock },
                     { v: "queues", label: "Queues & routing", Icon: Workflow },
                     { v: "ticket_emails", label: "Ticket emails", Icon: Mail },
+                    { v: "escalation", label: "Escalation", Icon: Rocket },
                     { v: "ticketing", label: "Ticketing", Icon: Ticket },
                     { v: "recurring_tickets", label: "Recurring tickets", Icon: Repeat },
                     { v: "reports", label: "Reports", Icon: BarChart3 },
@@ -922,6 +926,11 @@ export default function AdministrationPage() {
                                 {tab === "queues" && (
                                     <PermGate require={ADMIN_TAB_PERMS.queues} title="No permission" message="You don’t have permission to view Queues and routing.">
                                         <QueuesTab push={push} />
+                                    </PermGate>
+                                )}
+                                {tab === "escalation" && (
+                                    <PermGate require={ADMIN_TAB_PERMS.escalation} title="No permission" message="You don’t have permission to view Escalation settings.">
+                                        <EscalationTab push={push} />
                                     </PermGate>
                                 )}
                                 {tab === "sla" && (

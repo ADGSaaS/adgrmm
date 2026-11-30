@@ -1,5 +1,5 @@
 import { TicketMailService } from "../templates/ticket-mail.service";
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { fireWorkflow } from "../workflows/workflows.bus";
 import { Prisma, ticket_priority, ticket_status } from "@prisma/client";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
@@ -21,6 +21,7 @@ import { buildExtras } from "../service-desk/ticket-filters";
 import type { SlaView } from "../service-desk/sla.service";
 import { checkTicketDevices, deviceLabel, linkTicketDevices, unlinkTicketDevice } from "./ticket-devices";
 import { requireCustomerContact } from "./ticket-contacts";
+import { EscalationService } from "./escalation.service";
 
 export type Ticket = {
   id: string;
@@ -67,6 +68,10 @@ export type Ticket = {
   createdVia?: string | null;
   /** Response and resolution clocks. Staff only: the client portal never gets this. */
   sla?: SlaView | null;
+  /** How far up the ladder it has been escalated (1 = the first level) and what that level is called. */
+  escalationLevel?: number;
+  escalationLevelName?: string | null;
+  escalatedAt?: string | null;
   /** True when the customer has replied since the person asking last opened this ticket. */
   hasNewReply?: boolean;
   lastCustomerReplyAt?: string | null;
@@ -114,7 +119,7 @@ export type ChangeActivityItem = {
   kind: "change";
   createdAt: string;
   actor: string;
-  field: "status" | "priority" | "assignee" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | `custom:${string}`;
+  field: "status" | "priority" | "assignee" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | "escalation" | `custom:${string}`;
   from?: string | null;
   to?: string | null;
 };
@@ -201,6 +206,8 @@ const TICKET_FIELDS = {
   recurring_id: true,
   queue_id: true,
   created_via: true,
+  escalation_level: true,
+  escalated_at: true,
 } satisfies Prisma.ticketsSelect;
 
 type TicketRow = Prisma.ticketsGetPayload<{ select: typeof TICKET_FIELDS }>;
@@ -237,6 +244,8 @@ function toTicket(r: TicketRow): Ticket {
     createdVia: r.created_via,
     requesterCustomerContactId: r.requester_customer_contact_id,
     recurringId: r.recurring_id,
+    escalationLevel: r.escalation_level,
+    escalatedAt: r.escalated_at ? r.escalated_at.toISOString() : null,
   };
 }
 
@@ -251,7 +260,7 @@ function relationFilters(q: ListTicketsQuery): Prisma.Sql[] {
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService, private readonly ticketMail?: TicketMailService) { }
+  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService, @Optional() private readonly escalation?: EscalationService, @Optional() private readonly ticketMail?: TicketMailService) { }
 
   async list(
     q: ListTicketsQuery,
@@ -464,7 +473,16 @@ export class TicketsService {
       t.hasNewReply = !!r.last_inbound && (!r.read_at || r.last_inbound.getTime() > r.read_at.getTime());
     }
     await this.addServiceDesk(items);
+    await this.addEscalation(items, req);
     return items;
+  }
+
+  /** Adds the name of the level each ticket is at (L1, L2, ... as the administrator named them). */
+  private async addEscalation(items: Ticket[], req: any): Promise<void> {
+    const orgId = getOrgIdFromReq(req);
+    if (!this.escalation || !orgId || !isCanonicalUuid(orgId)) return;
+    const names = await this.escalation.levelNames(orgId).catch(() => new Map<number, string>());
+    for (const t of items) t.escalationLevelName = names.get(t.escalationLevel ?? 1) ?? `L${t.escalationLevel ?? 1}`;
   }
 
   /** This technician has now seen the ticket as it stands. */
@@ -667,7 +685,13 @@ export class TicketsService {
     }
 
     if ((dto as any).assigneeUserId !== undefined) {
-      data.assignee_user_id = (dto as any).assigneeUserId;
+      const who = (dto as any).assigneeUserId as string | null;
+      // Only somebody of this organization can be given a ticket (a person of another one, or a made-up id, is refused).
+      if (who && before.orgId) {
+        const person = await this.prisma.users.findFirst({ where: { id: who, organization_id: before.orgId }, select: { id: true } });
+        if (!person) throw new BadRequestException("That person does not exist.");
+      }
+      data.assignee_user_id = who;
     }
 
     // A queue picked by hand. A ticket nobody has yet goes to the queue's own pick (its person, or the next in turn).

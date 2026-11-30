@@ -542,6 +542,14 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
         addT("sla_policies", { id: slaId, organization_id: organizationId, name: "Demo: Standard support", description: "Response and resolution targets by priority, counted in working hours.", calendar_id: calendarId, is_default: !hasDefaultSla, enabled: true, targets, pause_statuses: ["pending"], warn_percent: 80, escalation: {}, created_at: new Date(slaCreated), updated_at: new Date(slaCreated) });
         const policy: PolicySpec = { id: slaId, name: "Demo: Standard support", targets, pauseStatuses: ["pending"], warnPercent: 80, createdAt: slaCreated };
         const calendar: Calendar = { timezone: "UTC", days: [1, 2, 3, 4, 5], start: "08:00", end: "18:00", holidays: [] };
+        // Escalation levels, only when the organization has none of its own yet. The settings row is created if there is none.
+        if ((await this.prisma.ticket_escalation_levels.count({ where: { organization_id: organizationId } })) === 0) {
+            ["L1", "L2", "L3"].forEach((name, i) => addT("ticket_escalation_levels", { id: uuid(), organization_id: organizationId, client_id: null, level: i + 1, name, target_kind: "none", target_id: null }));
+            if (!(await this.prisma.ticket_escalation_config.findUnique({ where: { organization_id: organizationId } }))) {
+                add("ticket_escalation_config", { organization_id: organizationId, enabled: true, raise_priority: true, require_reason: false, notify: false });
+                mark("ticket_escalation_config", organizationId);
+            }
+        }
         const queueIds = ["Helpdesk", "Projects", "Alerts and monitoring"].map((name, i) => { const id = uuid(); addT("ticket_queues", { id, organization_id: organizationId, name: `Demo: ${name}`, description: ["Everyday requests from users", "Planned work: onboarding, upgrades, quotes", "Tickets opened by monitoring alerts"][i], enabled: true, assignment: "none", pool_user_ids: [] }); return id; });
 
         const kbIds = KB.map(() => uuid());
@@ -602,7 +610,15 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
             sla = stateOf({ ...sla, response: markClock(sla.response), resolution: markClock(sla.resolution) });
             const dueAt = sla.resolution.dueAt ?? (sla.resolution.targetMin ? created + sla.resolution.targetMin * MIN : null);
             ticketNumber += 1;
+            // A few open, urgent or high tickets have been escalated from L1 to L2, so the escalation badge, filter and history have something to show.
+            const escalated = !finished && !!assignee && (s.pri === "urgent" || s.pri === "high") && ticketNumber % 3 === 0;
+            if (escalated) {
+                const at = Math.min(now - 30 * MIN, created + 3 * HOUR);
+                add("ticket_escalations", { id: uuid(), ticket_id: id, organization_id: organizationId, direction: "up", from_level: 1, to_level: 2, from_level_name: "L1", to_level_name: "L2", reason: "Needs an engineer: beyond what the help desk can do.", actor_user_id: techs[0].id, actor_name: techs[0].name, from_assignee_user_id: assignee!.id, to_assignee_user_id: assignee!.id, from_priority: s.pri === "normal" ? "medium" : s.pri, to_priority: s.pri === "normal" ? "medium" : s.pri, created_at: new Date(at) });
+                acts.push({ kind: "note", at, author: techs[0].name, body: `Escalated L1 to L2 by ${techs[0].name}: Needs an engineer: beyond what the help desk can do.`, internal: true });
+            }
             addT("tickets", {
+                escalation_level: escalated ? 2 : 1, escalated_at: escalated ? new Date(Math.min(now - 30 * MIN, created + 3 * HOUR)) : null,
                 id, organization_id: organizationId, ticket_number: BigInt(ticketNumber), device_id: deviceId, subject: s.subject, description: s.desc, status: s.status, priority: s.pri,
                 assignee_user_id: assignee?.id ?? null, created_at: toDate(created), updated_at: toDate(lastAt), closed_at: finished ? toDate(lastAt) : null, due_at: dueAt ? new Date(dueAt) : null,
                 client_id: clientsOf(s.cust), queue_id: queueIds[s.queue], created_via: s.via, requester_customer_contact_id: contactIds[s.cust][s.contact], custom_fields: {},
@@ -838,6 +854,8 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
             await tx.kb_articles.deleteMany({ where: { id: { in: ids("kb_articles") } } });
             await tx.kb_categories.deleteMany({ where: { id: { in: ids("kb_categories") } } });
             await tx.tickets.deleteMany({ where: { id: { in: ticketIds } } });
+            await tx.ticket_escalation_levels.deleteMany({ where: { id: { in: ids("ticket_escalation_levels") } } });
+            await tx.ticket_escalation_config.deleteMany({ where: { organization_id: { in: ids("ticket_escalation_config") } } });
             await tx.ticket_queues.deleteMany({ where: { id: { in: ids("ticket_queues") } } });
             await tx.sla_policies.deleteMany({ where: { id: { in: ids("sla_policies") } } });
             await tx.sla_calendars.deleteMany({ where: { id: { in: ids("sla_calendars") } } });
@@ -876,7 +894,7 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
 const WRITE_ORDER = [
     "users", "clients", "customer_contacts", "sites", "tag_defs", "devices", "device_tags", "agents", "agent_software", "agent_outdated_software", "device_security_scans", "device_daily", "device_changes",
     "agent_tasks", "agent_task_runs", "agent_task_results", "jobs", "job_results", "script_runs", "check_assignments", "check_runs", "alerts", "alert_events", "assets", "audit_events", "software_policies",
-    "sla_calendars", "sla_policies", "ticket_queues", "tickets", "ticket_tags", "ticket_activity", "ticket_sla", "ticket_surveys", "canned_responses", "ticket_templates",
+    "sla_calendars", "sla_policies", "ticket_queues", "ticket_escalation_config", "ticket_escalation_levels", "tickets", "ticket_escalations", "ticket_tags", "ticket_activity", "ticket_sla", "ticket_surveys", "canned_responses", "ticket_templates",
     "kb_categories", "kb_articles", "kb_article_versions", "kb_ticket_links", "catalog_items", "contracts", "invoices", "invoice_lines", "payments", "time_entries",
     "checks", "check_assignments#defs", "check_profiles", "check_profile_members", "policies", "policy_assignments", "report_schedules",
 ];

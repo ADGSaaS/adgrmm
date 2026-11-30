@@ -3,12 +3,13 @@ import { RequirePerm } from "../auth/require-perm.decorator";
 import { DeviceAccessGuard } from "../access/device-access.guard";
 import { TicketDevicesService } from "./ticket-devices";
 import { TicketContactsService } from "./ticket-contacts";
+import { PeopleService } from "./people.service";
 
 /** Devices on a ticket, a device's tickets, and a customer's contacts for the ticket form. */
 @Controller("/api")
 @UsePipes(new ValidationPipe({ whitelist: false, transform: false }))
 export class TicketLinksController {
-    constructor(private readonly devices: TicketDevicesService, private readonly contacts: TicketContactsService) { }
+    constructor(private readonly devices: TicketDevicesService, private readonly contacts: TicketContactsService, private readonly people: PeopleService) { }
 
     @Get("tickets/:id/devices")
     @RequirePerm("tickets.read")
@@ -37,10 +38,18 @@ export class TicketLinksController {
         return this.devices.forDevice(id, req, Number(limit) || 25);
     }
 
+    /**
+     * The customer's contacts for the ticket form. With known=1 the requesters its tickets already have are listed too
+     * (id null: not on the contact list yet), so typing an email finds everyone who ever asked.
+     */
     @Get("ticket-contacts")
     @RequirePerm("tickets.read")
-    searchContacts(@Query("clientId") clientId: string, @Query("q") q: string | undefined, @Req() req: any) {
-        return this.contacts.search(String(clientId ?? ""), q, req);
+    async searchContacts(@Query("clientId") clientId: string, @Query("q") q: string | undefined, @Query("known") known: string | undefined, @Req() req: any) {
+        if (known !== "1") return this.contacts.search(String(clientId ?? ""), q, req);
+        const r = await this.people.list(String(clientId ?? ""), q, req);
+        return {
+            items: r.items.slice(0, 50).map((p) => ({ id: p.id, clientId: r.clientId, name: p.name, jobTitle: p.jobTitle, email: p.email, phone: p.phone, mobile: p.mobile, role: p.role, isPrimary: p.isPrimary, source: p.source, ticketCount: p.ticketCount })),
+        };
     }
 
     @Post("ticket-contacts")
