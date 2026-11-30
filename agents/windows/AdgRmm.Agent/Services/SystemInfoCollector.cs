@@ -90,8 +90,9 @@ public sealed class SystemInfoCollector
             @"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall"
         };
 
-        foreach (var root in roots)
+        for (var r = 0; r < roots.Length; r++)
         {
+            var root = roots[r];
             using var key = Registry.LocalMachine.OpenSubKey(root);
             if (key is null) continue;
 
@@ -103,14 +104,22 @@ public sealed class SystemInfoCollector
                 var name = sk.GetValue("DisplayName")?.ToString();
                 if (string.IsNullOrWhiteSpace(name)) continue;
 
-                result.Add(new SoftwareItem
+                var item = new SoftwareItem
                 {
                     Name = name.Trim(),
                     Version = SoftwareInventoryCore.Clean(sk.GetValue("DisplayVersion")?.ToString()),
                     Publisher = SoftwareInventoryCore.Clean(sk.GetValue("Publisher")?.ToString()),
                     InstallDate = NormalizeInstallDate(sk.GetValue("InstallDate")?.ToString()), // YYYY-MM-DD or null
                     Scope = "machine",
-                });
+                };
+                // The stable id and how it could be removed (facts only). A failure here never costs the row.
+                try
+                {
+                    var entry = RegistryUninstall.FromRaw(RegistryUninstallReader.ToRaw(sk, sub, "machine", null, r == 0 ? "64" : "32", null));
+                    if (entry is not null) { item.RegId = entry.Id; item.Uninstall = RegistryUninstall.InfoFor(entry); }
+                }
+                catch { /* the row stays without an id */ }
+                result.Add(item);
             }
         }
 

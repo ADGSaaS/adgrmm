@@ -13,6 +13,10 @@ public sealed class SoftwareItem
     [JsonPropertyName("scope")] public string Scope { get; set; } = "machine";
     [JsonPropertyName("user")] public string? User { get; set; }
     [JsonPropertyName("installedBy")] public string? InstalledBy { get; set; }
+    /// <summary>Windows: the stable id of the program's Uninstall key (see RegistryUninstall.MakeId). Older agents and Linux leave it out.</summary>
+    [JsonPropertyName("regId"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? RegId { get; set; }
+    /// <summary>Windows: how the program could be removed. Facts only, never a command.</summary>
+    [JsonPropertyName("uninstall"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public UninstallInfo? Uninstall { get; set; }
 }
 
 /// <summary>A real local or domain account on this PC, and whether it has a session right now.</summary>
