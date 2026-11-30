@@ -15,6 +15,7 @@ import { deviceFamily } from "@/lib/device-os";
 import { ago, RESULT_TEXT, SEVERITY_ORDER, SEVERITY_TEXT, security, type ClamavState, type DefenderAction, type DefenderOutcome, type LinuxAction, type LinuxOutcome, type DeviceSecurity, type Highlights, type LinuxHighlights, type RuleResult, type RuleView, type Severity } from "@/lib/security-api";
 import { ScoreRing, TonePill } from "@/components/security/security-parts";
 import SecretsCard from "@/components/security/secrets-card";
+import ProfilePanel from "@/components/security/profile-panel";
 
 const POLL_MS = 3000;
 const POLL_TRIES = 50;
@@ -311,6 +312,7 @@ export default function SecurityTab({ deviceId, os, deviceName }: { deviceId: st
 
     return (
         <div className="space-y-5" data-testid="security-tab">
+            {family === "windows" ? <ProfilePanel deviceId={deviceId} /> : null}
             <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-4">
                     <ScoreRing score={scan?.score ?? null} grade={scan?.grade ?? null} />

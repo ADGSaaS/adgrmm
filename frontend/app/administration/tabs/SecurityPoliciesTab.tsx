@@ -10,6 +10,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { jfetch } from "@/lib/api";
 import type { ToastFn } from "../types";
+import AgentNetworkCard from "./AgentNetworkCard";
+import BaselineProfilesCard from "./BaselineProfilesCard";
 
 type Policy = {
     passwordMinLength: number;
@@ -217,6 +219,9 @@ export default function SecurityPoliciesTab({ push }: { push: ToastFn }) {
                 <Button size="sm" onClick={save} disabled={busy || !dirty}>{busy ? "Saving…" : "Save policies"}</Button>
                 <Button size="sm" variant="outline" onClick={() => { setForm(saved); setSecret(""); setError(null); }} disabled={busy || !dirty}>Discard changes</Button>
             </div>
+
+            <AgentNetworkCard push={push} />
+            <BaselineProfilesCard push={push} />
         </div>
     );
 }
