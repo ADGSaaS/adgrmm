@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, ParseUUIDPi
 import type { Request } from "express";
 import { RequirePerm } from "../auth/require-perm.decorator";
 import { SoftwareLibraryService } from "./software-library.service";
+import { RegistryUninstallService } from "./registry-uninstall.service";
 
 function orgOf(req: Request): string | null {
     const u = (req as any)?.user;
@@ -78,7 +79,7 @@ export class SoftwareLibraryController {
 
 @Controller("api/devices")
 export class DeviceSoftwareInstallController {
-    constructor(private readonly svc: SoftwareLibraryService) { }
+    constructor(private readonly svc: SoftwareLibraryService, private readonly registry: RegistryUninstallService) { }
 
     // GET /api/devices/:deviceId/software/users   the accounts this device reported, and who is signed in
     @Get(":deviceId/software/users")
@@ -100,5 +101,14 @@ export class DeviceSoftwareInstallController {
     @RequirePerm("software.install")
     install(@Req() req: Request, @Param("deviceId", new ParseUUIDPipe()) deviceId: string, @Body() body: unknown) {
         return this.svc.queueOne(deviceId, body, userOf(req), orgOf(req));
+    }
+
+    // POST /api/devices/:deviceId/software/uninstall   { regId, mode?, customArgs?, confirmSecurity? }
+    // Removes a program with the uninstall entry the device itself registered. regId comes from the device's own software list.
+    @Post(":deviceId/software/uninstall")
+    @HttpCode(HttpStatus.ACCEPTED)
+    @RequirePerm("software.install")
+    uninstall(@Req() req: Request, @Param("deviceId", new ParseUUIDPipe()) deviceId: string, @Body() body: unknown) {
+        return this.registry.queue(deviceId, body, userOf(req), orgOf(req));
     }
 }

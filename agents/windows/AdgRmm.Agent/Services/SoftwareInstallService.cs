@@ -23,7 +23,9 @@ public sealed class SoftwareInstallService
         await Gate.WaitAsync(ct); // a second install waits for the first
         try
         {
-            var result = await SoftwareInstall.RunAsync(request, new WindowsInstallHost(), ct);
+            var result = request.Registry is not null
+                ? await RegistryUninstallRunner.RunAsync(request.Registry, new WindowsRegistryUninstallHost(), ct)
+                : await SoftwareInstall.RunAsync(request, new WindowsInstallHost(), ct);
             _log.LogInformation("software_install {Action} {Name}: ok={Ok} exit={Exit}", request.Action, request.Name, result.Ok, result.ExitCode);
             if (result.Ok)
             {

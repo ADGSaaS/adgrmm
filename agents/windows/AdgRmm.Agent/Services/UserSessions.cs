@@ -17,7 +17,7 @@ internal static class UserSessions
     // ── Who is signed in ───────────────────────────────────────────────────
 
     /// <summary>Sessions in state Active or Connected that have a user name.</summary>
-    public static List<Session> ActiveSessions()
+    public static List<Session> ActiveSessions(bool includeDisconnected = false)
     {
         var list = new List<Session>();
         if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var buf, out var count)) return list;
@@ -27,7 +27,7 @@ internal static class UserSessions
             for (var i = 0; i < count; i++)
             {
                 var info = Marshal.PtrToStructure<WTS_SESSION_INFO>(buf + i * size);
-                if (info.State is not (WTS_ACTIVE or WTS_CONNECTED)) continue;
+                if (info.State is not (WTS_ACTIVE or WTS_CONNECTED) && !(includeDisconnected && info.State == WTS_DISCONNECTED)) continue;
                 var user = Query(info.SessionId, WTSUserName);
                 if (string.IsNullOrWhiteSpace(user)) continue;
                 var domain = Query(info.SessionId, WTSDomainName);
@@ -38,8 +38,8 @@ internal static class UserSessions
         return list;
     }
 
-    public static Session? Find(string account) =>
-        ActiveSessions().FirstOrDefault(s => SoftwareInventoryCore.SameAccount(s.Account, account, Environment.MachineName));
+    public static Session? Find(string account, bool includeDisconnected = false) =>
+        ActiveSessions(includeDisconnected).FirstOrDefault(s => SoftwareInventoryCore.SameAccount(s.Account, account, Environment.MachineName));
 
     private static string Query(int session, int infoClass)
     {
@@ -50,9 +50,9 @@ internal static class UserSessions
 
     // ── Run in the user's session ──────────────────────────────────────────
 
-    public static async Task<ProcessOutcome> RunAsync(string account, string file, IReadOnlyList<string> args, TimeSpan timeout, int maxOutputBytes, CancellationToken ct)
+    public static async Task<ProcessOutcome> RunAsync(string account, string file, IReadOnlyList<string> args, TimeSpan timeout, int maxOutputBytes, CancellationToken ct, string? rawArguments = null, bool includeDisconnected = false)
     {
-        var session = Find(account) ?? throw new InvalidOperationException($"{account} is not signed in.");
+        var session = Find(account, includeDisconnected) ?? throw new InvalidOperationException($"{account} is not signed in.");
         if (!WTSQueryUserToken(session.Id, out var token)) throw new Win32Exception(Marshal.GetLastWin32Error(), "Could not get the user's token");
         var env = IntPtr.Zero;
         try
@@ -68,7 +68,7 @@ internal static class UserSessions
             }
 
             var cwd = envVars.TryGetValue("USERPROFILE", out var up) && Directory.Exists(up) ? up : null;
-            return await StartAndWait(token, env, resolved, args, cwd, timeout, maxOutputBytes, ct);
+            return await StartAndWait(token, env, resolved, args, cwd, timeout, maxOutputBytes, ct, rawArguments);
         }
         finally
         {
@@ -139,7 +139,7 @@ internal static class UserSessions
     }
 
     private static async Task<ProcessOutcome> StartAndWait(IntPtr token, IntPtr env, string file, IReadOnlyList<string> args, string? cwd,
-        TimeSpan timeout, int maxOutputBytes, CancellationToken ct)
+        TimeSpan timeout, int maxOutputBytes, CancellationToken ct, string? rawArguments = null)
     {
         var sa = new SECURITY_ATTRIBUTES { Length = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), InheritHandle = true };
         if (!CreatePipe(out var outR, out var outW, ref sa, 0)) throw new Win32Exception();
@@ -159,7 +159,7 @@ internal static class UserSessions
             hStdInput = inR, hStdOutput = outW, hStdError = errW,
         };
 
-        var commandLine = new StringBuilder(SoftwareInstall.QuoteCommandLine(file, args));
+        var commandLine = new StringBuilder(rawArguments is null ? SoftwareInstall.QuoteCommandLine(file, args) : SoftwareInstall.QuoteArg(file) + (rawArguments.Length > 0 ? " " + rawArguments : ""));
         PROCESS_INFORMATION pi;
         var ok = CreateProcessAsUser(token, file, commandLine, IntPtr.Zero, IntPtr.Zero, true,
             CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW, env, cwd, ref si, out pi);
@@ -239,7 +239,7 @@ internal static class UserSessions
 
     // ── Native ─────────────────────────────────────────────────────────────
 
-    private const int WTS_ACTIVE = 0, WTS_CONNECTED = 1, WTSUserName = 5, WTSDomainName = 7;
+    private const int WTS_ACTIVE = 0, WTS_CONNECTED = 1, WTS_DISCONNECTED = 4, WTSUserName = 5, WTSDomainName = 7;
     private const uint STARTF_USESHOWWINDOW = 1, STARTF_USESTDHANDLES = 0x100, CREATE_UNICODE_ENVIRONMENT = 0x400, CREATE_NO_WINDOW = 0x08000000, HANDLE_FLAG_INHERIT = 1;
 
     [StructLayout(LayoutKind.Sequential)]

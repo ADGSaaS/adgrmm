@@ -149,6 +149,7 @@ const RULES: Record<string, AuditRule> = {
     "POST /api/support-mailbox/check-now": { action: "support_mailbox.check", category: "email", skip: true },
     "POST /api/software-library/:id/install": { action: "software.install", category: "software", targetType: "software_library", targetParam: "id", fields: ["action", "deviceIds", "force"] },
     "POST /api/devices/:deviceId/software/install": { action: "software.install", category: "software", targetType: "device", targetParam: "deviceId", fields: ["libraryId", "action", "runAs", "force"] },
+    "POST /api/devices/:deviceId/software/uninstall": { action: "software.uninstall.registry", category: "software", targetType: "device", targetParam: "deviceId", fields: ["regId", "mode", "customArgs", "confirmSecurity"] },
     "POST /api/devices/:deviceId/checks/run": { action: "check.run", category: "check", targetType: "device", targetParam: "deviceId", fields: ["keys"] },
 
     // Roles

@@ -18,7 +18,7 @@ export type InstallLogItem = {
     site: string;
     action: "install" | "uninstall" | "upgrade";
     name: string;
-    method: "chocolatey" | "direct" | "winget";
+    method: "chocolatey" | "direct" | "winget" | "registry";
     runAs?: string | null;
     status: InstallStatus;
     stale: boolean;
@@ -146,7 +146,7 @@ export function SoftwareInstallLog({ deviceId, refreshKey = 0, title = "Install 
                                                     {!deviceId && <span className="text-muted-foreground">on {i.device}{i.customer ? ` (${i.customer})` : ""}</span>}
                                                 </div>
                                                 <div className="mt-0.5 text-xs text-muted-foreground">
-                                                    {[i.requestedBy ? `Asked by ${i.requestedBy}` : null, when(i.requestedAt), took(i) ? `took ${took(i)}` : null, i.method === "chocolatey" ? "Chocolatey" : i.method === "winget" ? "winget" : "Direct installer"].filter(Boolean).join(" · ")}
+                                                    {[i.requestedBy ? `Asked by ${i.requestedBy}` : null, when(i.requestedAt), took(i) ? `took ${took(i)}` : null, i.method === "chocolatey" ? "Chocolatey" : i.method === "winget" ? "winget" : i.method === "registry" ? "Program's own uninstaller" : "Direct installer"].filter(Boolean).join(" · ")}
                                                 </div>
                                                 <div className={`mt-1 break-words text-sm ${i.status === "failed" ? "text-destructive" : ""}`}>{summary(i)}</div>
                                             </div>

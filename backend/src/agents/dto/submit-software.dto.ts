@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsIn, IsOptional, IsString, Length, Matches, ValidateNested } from 'class-validator';
+import { IsArray, IsIn, IsObject, IsOptional, IsString, Length, Matches, ValidateNested } from 'class-validator';
 
 export class SubmitSoftwareItemDto {
     @IsString()
@@ -37,6 +37,15 @@ export class SubmitSoftwareItemDto {
     @IsString()
     @Length(0, 256)
     installedBy?: string | null;
+
+    // Windows: the stable id of the program's Uninstall key, and facts about how it could be removed
+    @IsOptional()
+    @Matches(/^[0-9a-f]{20}$/, { message: 'regId must be 20 lowercase hex characters' })
+    regId?: string;
+
+    @IsOptional()
+    @IsObject()
+    uninstall?: Record<string, unknown>;
 }
 
 export class SubmitSoftwareUserDto {

@@ -22,11 +22,16 @@ model agent_software {
   installed_user    String?
   /// Best effort: who ran the installer.
   installed_by      String?
+  /// Windows: the stable id of the program's Uninstall key (a hash the agent makes). A removal names its target by it.
+  reg_id            String?
+  /// Windows: facts about how the program could be removed (silent method, MSI, security software, why refused). Never a command.
+  uninstall_info    Json?
   created_at        DateTime  @default(now()) @db.Timestamptz(6)
   updated_at        DateTime  @default(now()) @db.Timestamptz(6)
   agents            agents    @relation(fields: [agent_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@index([agent_id], map: "idx_agent_software_agent")
+  @@index([agent_id, reg_id], map: "idx_agent_software_reg_id")
   @@index([name], map: "idx_agent_software_name")
 }
 

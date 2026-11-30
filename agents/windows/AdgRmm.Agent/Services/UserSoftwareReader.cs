@@ -12,19 +12,26 @@ namespace AdgRmm.Agent.Services;
 /// </summary>
 internal static class UserSoftwareReader
 {
-    private static readonly string[] UninstallPaths =
+    internal static readonly string[] UninstallPaths =
     {
         @"Software\Microsoft\Windows\CurrentVersion\Uninstall",
         @"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
     };
 
-    private const string ProfileListKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
+    internal const string ProfileListKey = @"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList";
 
     // ── Per-user programs ──────────────────────────────────────────────────
 
-    public static List<SoftwareItem> ReadAllUsers(Action<string>? log = null, Func<string, bool>? accountFilter = null)
+    public static List<SoftwareItem> ReadAllUsers(Action<string>? log = null, Func<string, bool>? accountFilter = null) =>
+        ReadUserHives((hive, account) => ReadHive(hive, account), accountFilter, log);
+
+    /// <summary>
+    /// Runs <paramref name="read"/> on every real user's hive (the hive name under HKEY_USERS, and the account): hives of signed-in users where they
+    /// already are, everyone else's loaded from NTUSER.DAT for the duration of the call. Every step is best effort.
+    /// </summary>
+    internal static List<T> ReadUserHives<T>(Func<string, string, List<T>> read, Func<string, bool>? accountFilter = null, Action<string>? log = null)
     {
-        var items = new List<SoftwareItem>();
+        var items = new List<T>();
         HashSet<string> loaded = new(StringComparer.OrdinalIgnoreCase);
 
         // Users that are logged in already have their hive under HKEY_USERS.
@@ -36,7 +43,7 @@ internal static class UserSoftwareReader
                 try
                 {
                     var account = AccountName(sid, null);
-                    if (accountFilter is null || accountFilter(account)) items.AddRange(ReadHive(sid, account));
+                    if (accountFilter is null || accountFilter(account)) items.AddRange(read(sid, account));
                 }
                 catch (Exception ex) { log?.Invoke($"user software {sid}: {ex.Message}"); }
             }
@@ -59,7 +66,7 @@ internal static class UserSoftwareReader
                         var dat = Path.Combine(folder, "NTUSER.DAT");
                         if (!File.Exists(dat)) continue;
                         var account = AccountName(sid, folder);
-                        if (accountFilter is null || accountFilter(account)) items.AddRange(ReadUnloadedHive(sid, dat, account, log));
+                        if (accountFilter is null || accountFilter(account)) items.AddRange(ReadUnloadedHive(sid, dat, account, log, read));
                     }
                     catch (Exception ex) { log?.Invoke($"user software {sid}: {ex.Message}"); }
                 }
@@ -70,17 +77,17 @@ internal static class UserSoftwareReader
         return items;
     }
 
-    private static List<SoftwareItem> ReadUnloadedHive(string sid, string datPath, string account, Action<string>? log)
+    private static List<T> ReadUnloadedHive<T>(string sid, string datPath, string account, Action<string>? log, Func<string, string, List<T>> read)
     {
         EnablePrivilege("SeBackupPrivilege");
         EnablePrivilege("SeRestorePrivilege");
 
         var name = "AdgRmm_" + sid.Replace('-', '_');
         var rc = RegLoadKey(HKEY_USERS, name, datPath);
-        if (rc != 0) { log?.Invoke($"could not load {datPath} (error {rc})"); return new List<SoftwareItem>(); }
+        if (rc != 0) { log?.Invoke($"could not load {datPath} (error {rc})"); return new List<T>(); }
         try
         {
-            return ReadHive(name, account);
+            return read(name, account);
         }
         finally
         {
@@ -101,8 +108,10 @@ internal static class UserSoftwareReader
     private static List<SoftwareItem> ReadHive(string hiveName, string account)
     {
         var items = new List<SoftwareItem>();
-        foreach (var path in UninstallPaths)
+        var folder = RegistryUninstallReader.ProfileFolderOf(hiveName);
+        for (var pi = 0; pi < UninstallPaths.Length; pi++)
         {
+            var path = UninstallPaths[pi];
             using var key = Registry.Users.OpenSubKey(hiveName + "\\" + path);
             if (key is null) continue;
             foreach (var sub in key.GetSubKeyNames())
@@ -116,7 +125,7 @@ internal static class UserSoftwareReader
                 if (SoftwareInventoryCore.IsHiddenUserEntry(sysComp, sk.GetValue("ParentKeyName")?.ToString(), sk.GetValue("ReleaseType")?.ToString()))
                     continue;
 
-                items.Add(new SoftwareItem
+                var item = new SoftwareItem
                 {
                     Name = name,
                     Version = SoftwareInventoryCore.Clean(sk.GetValue("DisplayVersion")?.ToString()),
@@ -125,7 +134,14 @@ internal static class UserSoftwareReader
                     Scope = "user",
                     User = SoftwareInventoryCore.Limit256(account),
                     InstalledBy = SoftwareInventoryCore.Limit256(account),
-                });
+                };
+                try
+                {
+                    var entry = RegistryUninstall.FromRaw(RegistryUninstallReader.ToRaw(sk, sub, "user", account, pi == 0 ? "user" : "user32", folder));
+                    if (entry is not null) { item.RegId = entry.Id; item.Uninstall = RegistryUninstall.InfoFor(entry); }
+                }
+                catch { /* the row stays without an id */ }
+                items.Add(item);
             }
         }
         return items;

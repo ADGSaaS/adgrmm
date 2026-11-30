@@ -1,4 +1,6 @@
 // backend/src/agents/agents.service.ts
+import { cleanAgentHealth } from "./agent-health";
+import { cleanRegId, cleanUninstallInfo } from "../software-library/registry-uninstall.core";
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
@@ -16,6 +18,9 @@ type UpdateAgentFacts = Partial<{
 
     // ✅ NEW: agent device summary blob (hardware/disks/etc)
     facts: Record<string, any>;
+
+    // what the agent says about itself in the heartbeat
+    agentHealth: Record<string, any>;
 }>;
 
 /** An install date as a Date, or null when it is missing or not a real day (a registry value such as 0000-00-00 or 2024-13-45 must not fail the whole inventory). */
@@ -46,6 +51,8 @@ type SoftwareItem = {
     scope?: "machine" | "user" | null;
     user?: string | null;
     installedBy?: string | null;
+    regId?: string | null;
+    uninstall?: Record<string, unknown> | null;
 };
 
 @Injectable()
@@ -107,6 +114,12 @@ export class AgentsService {
         if (loginUser !== undefined) {
             patch.user = loginUser || null;
             patch.logged_in_user = loginUser || null;
+        }
+
+        // Session state, lateness and failures, for diagnosing "offline" reports
+        if (facts.agentHealth !== undefined) {
+            const health = cleanAgentHealth(facts.agentHealth);
+            if (health) patch.agent_health = health;
         }
 
         // ✅ store the device summary blob under facts.device
@@ -179,6 +192,8 @@ export class AgentsService {
                 scope: it.scope === "user" ? "user" : "machine",
                 user: dbText(it.user, 256),
                 installedBy: dbText(it.installedBy, 256),
+                regId: cleanRegId(it.regId),
+                uninstall: cleanUninstallInfo(it.uninstall),
             }))
             .filter((it) => !!it.name);
 
@@ -204,6 +219,8 @@ export class AgentsService {
                     scope: it.scope,
                     installed_user: it.scope === "user" ? it.user : null,
                     installed_by: it.installedBy,
+                    reg_id: it.regId,
+                    uninstall_info: it.regId && it.uninstall ? (it.uninstall as any) : undefined,
                 })),
             }),
         ]);

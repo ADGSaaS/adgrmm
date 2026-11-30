@@ -22,6 +22,8 @@ public sealed class SoftwareInstallRequest
     /// <summary>For action "upgrade": the versions the scan saw, kept for the message.</summary>
     public string? FromVersion { get; private set; }
     public string? ToVersion { get; private set; }
+    /// <summary>For method "registry" (an uninstall by the program's own registry entry): the checked request. Null for every other method.</summary>
+    public RegistryUninstallRequest? Registry { get; private set; }
 
     private static readonly Regex ChocoId = new("^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$", RegexOptions.Compiled);
     private static readonly Regex WingetIdRx = new("^[A-Za-z0-9][A-Za-z0-9.+_-]{0,99}$", RegexOptions.Compiled);
@@ -72,7 +74,14 @@ public sealed class SoftwareInstallRequest
         var action = Get("action")?.ToLowerInvariant();
         if (action is not ("install" or "uninstall" or "upgrade")) { error = "action must be install, uninstall or upgrade."; return false; }
         var method = Get("method")?.ToLowerInvariant();
-        if (method is not ("chocolatey" or "direct" or "winget")) { error = "method must be chocolatey, direct or winget."; return false; }
+        if (method == "registry")
+        {
+            if (action != "uninstall") { error = "The registry method only uninstalls."; return false; }
+            if (!RegistryUninstallRequest.TryParse(Get, out var reg, out error)) return false;
+            request = new SoftwareInstallRequest { Action = "uninstall", Method = "registry", Name = reg.Name, MatchText = reg.RegId, Registry = reg };
+            return true;
+        }
+        if (method is not ("chocolatey" or "direct" or "winget")) { error = "method must be chocolatey, direct, winget or registry."; return false; }
 
         if (action == "upgrade") return TryParseUpgrade(Get, method, out request, out error);
 

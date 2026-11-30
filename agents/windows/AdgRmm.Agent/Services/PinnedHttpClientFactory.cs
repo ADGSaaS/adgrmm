@@ -12,7 +12,7 @@ public sealed class PinnedHttpClientFactory
     private readonly ILogger<PinnedHttpClientFactory> _log;
 
     // One handler for the agent's lifetime. Creating one per request leaks sockets.
-    private HttpClientHandler? _handler;
+    private SocketsHttpHandler? _handler;
     private readonly object _handlerLock = new();
 
     public PinnedHttpClientFactory(ConfigService config, ILogger<PinnedHttpClientFactory> log)
@@ -27,10 +27,19 @@ public sealed class PinnedHttpClientFactory
         {
             if (_handler is null)
             {
-                _handler = new HttpClientHandler();
+                // Pooled connections are retired after a minute idle and five minutes in all. A connection that died silently (a network
+                // adapter that powered down, a router that dropped the state) is then never reused, so the next request opens a fresh one
+                // instead of waiting out its timeout on a dead socket.
+                _handler = new SocketsHttpHandler
+                {
+                    PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+                    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+                    ConnectTimeout = TimeSpan.FromSeconds(15),
+                };
                 if (_cfg.Security.EnableCertPinning && _cfg.Security.PinnedSpkiSha256.Length > 0)
                 {
-                    _handler.ServerCertificateCustomValidationCallback = ValidatePin;
+                    _handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, chain, errors) =>
+                        ValidatePin(null!, cert as X509Certificate2 ?? (cert is null ? null : new X509Certificate2(cert)), chain, errors);
                 }
             }
         }

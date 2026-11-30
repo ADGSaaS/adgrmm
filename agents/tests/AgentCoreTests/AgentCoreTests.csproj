@@ -18,6 +18,8 @@
     <Compile Include="..\..\shared\*.cs" LinkBase="Shared" />
     <Compile Include="..\..\windows\AdgRmm.Agent\Services\WindowsCheckProbes.cs" Link="WindowsCheckProbes.cs" />
     <Compile Include="..\..\windows\AdgRmm.Agent\Services\WindowsUpdatePlatform.cs" Link="WindowsUpdatePlatform.cs" />
+    <Compile Include="..\..\windows\AdgRmm.Agent\Services\RegistryUninstallReader.cs" Link="RegistryUninstallReader.cs" />
+    <Compile Include="..\..\windows\AdgRmm.Agent\Services\PrivateFolders.cs" Link="PrivateFolders.cs" />
     <Compile Include="..\..\linux\AdgRmm.Agent.Linux\LinuxCheckProbes.cs" Link="LinuxCheckProbes.cs" />
     <Compile Include="..\..\linux\AdgRmm.Agent.Linux\LinuxInit.cs" Link="LinuxInit.cs" />
     <None Include="samples\*" CopyToOutputDirectory="PreserveNewest" LinkBase="samples" />
