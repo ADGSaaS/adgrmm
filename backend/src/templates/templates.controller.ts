@@ -1,7 +1,8 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Req } from "@nestjs/common";
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Req } from "@nestjs/common";
 import type { Request } from "express";
 import { RequirePerm } from "../auth/require-perm.decorator";
-import { EmailTemplatesService } from "./email-templates.service";
+import { EmailTemplatesService, type FrameInput } from "./email-templates.service";
+import { TicketMailService } from "./ticket-mail.service";
 import { TicketTemplatesService } from "./ticket-templates.service";
 
 const orgOf = (req: Request): string => {
@@ -58,26 +59,89 @@ export class EmailTemplatesController {
 
     @Put(":key")
     @RequirePerm("settings.write")
-    save(@Req() req: Request, @Param("key") key: string, @Body() body: { subject?: string; body?: string }) {
+    save(@Req() req: Request, @Param("key") key: string, @Body() body: { subject?: string; body?: string; format?: string; restoredFrom?: string }) {
         return this.emails.save(orgOf(req), key, body ?? {}, userOf(req));
+    }
+
+    /** Who changed the wording, when, and to what. */
+    @Get(":key/history")
+    @RequirePerm("settings.read")
+    history(@Req() req: Request, @Param("key") key: string) {
+        return this.emails.history(orgOf(req), key);
     }
 
     /** Back to the built-in wording. */
     @Delete(":key")
     @RequirePerm("settings.write")
     reset(@Req() req: Request, @Param("key") key: string) {
-        return this.emails.reset(orgOf(req), key);
+        return this.emails.reset(orgOf(req), key, userOf(req));
     }
 
     @Post(":key/preview")
     @RequirePerm("settings.read")
-    preview(@Param("key") key: string, @Body() body: { subject?: string; body?: string }) {
-        return this.emails.preview(key, body ?? {});
+    preview(@Req() req: Request, @Param("key") key: string, @Body() body: { subject?: string; body?: string; format?: string }) {
+        return this.emails.preview(key, body ?? {}, orgOf(req));
     }
 
     @Post(":key/test")
     @RequirePerm("settings.write")
-    test(@Req() req: Request, @Param("key") key: string, @Body() body: { to?: string; subject?: string; body?: string }) {
+    test(@Req() req: Request, @Param("key") key: string, @Body() body: { to?: string; subject?: string; body?: string; format?: string }) {
         return this.emails.test(orgOf(req), key, body ?? {});
+    }
+}
+
+/** The frame every system email is wrapped in: logo, colour, header, signature and footer, set once. */
+@Controller("api/admin/email-frame")
+export class EmailFrameController {
+    constructor(private readonly emails: EmailTemplatesService) { }
+
+    @Get()
+    @RequirePerm("settings.read")
+    get(@Req() req: Request) {
+        return this.emails.frameSettings(orgOf(req));
+    }
+
+    @Put()
+    @RequirePerm("settings.write")
+    save(@Req() req: Request, @Body() body: FrameInput) {
+        return this.emails.saveFrame(orgOf(req), body ?? {}, userOf(req));
+    }
+
+    /** Back to Branding and the company profile for everything. */
+    @Delete()
+    @RequirePerm("settings.write")
+    reset(@Req() req: Request) {
+        return this.emails.resetFrame(orgOf(req));
+    }
+
+    @Post("preview")
+    @RequirePerm("settings.read")
+    preview(@Req() req: Request, @Body() body: FrameInput) {
+        return this.emails.framePreview(orgOf(req), body ?? {});
+    }
+}
+
+/** Which ticket emails are sent, to whom and with which template. */
+@Controller("api/admin/ticket-emails")
+export class TicketEmailsController {
+    constructor(private readonly mail: TicketMailService) { }
+
+    @Get()
+    @RequirePerm("settings.read")
+    matrix(@Req() req: Request, @Query("scope") scope?: string) {
+        return this.mail.matrix(orgOf(req), scope || "all");
+    }
+
+    @Put(":event")
+    @RequirePerm("settings.write")
+    save(@Req() req: Request, @Param("event") event: string, @Body() body: Record<string, unknown>) {
+        return this.mail.save(orgOf(req), event, body?.scope, body ?? {}, userOf(req));
+    }
+
+    /** Back to the default for this event (for a customer: to whatever applies to everyone). */
+    @Delete(":event")
+    @RequirePerm("settings.write")
+    reset(@Req() req: Request, @Param("event") event: string, @Query("scope") scope?: string) {
+        return this.mail.reset(orgOf(req), event, scope);
     }
 }

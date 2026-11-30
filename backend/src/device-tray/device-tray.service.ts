@@ -4,6 +4,7 @@
 //   settings    what an administrator switched on (off until they do), and how to reach support
 //   the device  what the tray asks through the agent's own token: status, a help request (a ticket) and chat
 //   technicians the chat from their side: who wrote, the thread, and answering
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
@@ -39,6 +40,7 @@ export class DeviceTrayService {
         private readonly smtp: SmtpService,
         private readonly repair: AutoRepairService,
         private readonly hooks: WebhooksService,
+        private readonly templates?: EmailTemplatesService,
     ) { }
 
     /* ------------------------------ settings ------------------------------ */
@@ -283,9 +285,15 @@ export class DeviceTrayService {
         let status = "no_email";
         if (s.contact_email) {
             try {
-                const subject = `Your chat with support${info[0]?.name ? ` about ${info[0].name}` : ""}: transcript`;
-                let r = await this.smtp.sendPlain("tickets", s.contact_email, subject, text);
-                if (!r.ok && /not set up/i.test(r.result)) r = await this.smtp.sendPlain("alerts", s.contact_email, subject, text);
+                let subject = `Your chat with support${info[0]?.name ? ` about ${info[0].name}` : ""}: transcript`;
+                let body = text;
+                let html: string | undefined;
+                if (this.templates) {
+                    const mail = await this.templates.render("chat_transcript", { device_about: info[0]?.name ? ` about ${info[0].name}` : "", device: info[0]?.name ?? "", transcript: text });
+                    subject = mail.subject; body = mail.body; html = mail.html ?? undefined;
+                }
+                let r = await this.smtp.sendPlain("tickets", s.contact_email, subject, body, html);
+                if (!r.ok && /not set up/i.test(r.result)) r = await this.smtp.sendPlain("alerts", s.contact_email, subject, body, html);
                 status = r.ok ? "sent" : `failed: ${r.result}`.slice(0, 300);
             } catch (e) {
                 status = `failed: ${(e as Error).message}`.slice(0, 300);

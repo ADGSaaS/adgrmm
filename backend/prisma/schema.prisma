@@ -2335,10 +2335,62 @@ model email_templates {
   key             String
   subject         String
   body            String
+  /// text (the wording before HTML editing existed) or html.
+  body_format     String   @default("text")
+  version         Int      @default(1)
   updated_by      String?  @db.Uuid
   updated_at      DateTime @default(now()) @db.Timestamptz(6)
 
   @@id([organization_id, key])
+}
+
+/// Every saved change to an email template: who, when and what it became.
+model email_template_versions {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @db.Uuid
+  key             String
+  version         Int
+  subject         String
+  body            String
+  body_format     String   @default("text")
+  /// baseline, save, reset or restore.
+  action          String
+  changed_by      String?  @db.Uuid
+  changed_by_name String?
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([organization_id, key, created_at], map: "email_template_versions_key_idx")
+}
+
+/// The frame every system email is wrapped in. A null column means: take it from Branding and the company profile.
+model email_frame {
+  organization_id String   @id @db.Uuid
+  enabled         Boolean  @default(true)
+  accent_color    String?
+  logo_url        String?
+  header_html     String?
+  footer_html     String?
+  signature       String   @default("")
+  company_details String?
+  footer_note     String   @default("")
+  updated_by      String?  @db.Uuid
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// Which ticket emails are sent, to whom, and with which template. scope is all or a customer's id.
+model ticket_email_rules {
+  organization_id String   @db.Uuid
+  scope           String   @default("all")
+  event           String
+  enabled         Boolean
+  to_requester    Boolean  @default(true)
+  to_assignee     Boolean  @default(false)
+  extra_addresses String[] @default([])
+  template_key    String?
+  updated_by      String?  @db.Uuid
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([organization_id, scope, event])
 }
 
 /// An address that gets a signed copy of chosen events (Administration > Integrations).

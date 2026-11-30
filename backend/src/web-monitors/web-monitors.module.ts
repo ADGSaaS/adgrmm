@@ -1,3 +1,4 @@
+import { TemplatesModule } from "../templates/templates.module";
 import { Module } from "@nestjs/common";
 import { AccessModule } from "../access/access.module";
 import { SmtpModule } from "../smtp/smtp.module";
@@ -7,7 +8,7 @@ import { WebMonitorsController } from "./web-monitors.controller";
 import { WebMonitorsService } from "./web-monitors.service";
 
 @Module({
-    imports: [StorageModule, AccessModule, SmtpModule, WebhooksModule],
+    imports: [TemplatesModule, StorageModule, AccessModule, SmtpModule, WebhooksModule],
     controllers: [WebMonitorsController],
     providers: [WebMonitorsService],
     exports: [WebMonitorsService],

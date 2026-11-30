@@ -1,3 +1,4 @@
+import { TemplatesModule } from "../templates/templates.module";
 import { Module } from "@nestjs/common";
 
 import { BackupsController } from "./backups.controller";
@@ -13,6 +14,7 @@ import { SmtpModule } from "../smtp/smtp.module";
 
 @Module({
     imports: [
+        TemplatesModule,
         StorageModule, // ✅ PrismaService + OrganizationContextService
         SmtpModule,    // ✅ if NotifierService uses SmtpService
     ],

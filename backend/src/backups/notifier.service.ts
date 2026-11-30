@@ -1,12 +1,16 @@
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { Injectable, Logger } from "@nestjs/common";
 import nodemailer from "nodemailer";
 import axios from "axios";
+import { Optional } from "@nestjs/common";
 
 type Channels = { email?: boolean; slack?: boolean; webhook?: boolean };
 
 @Injectable()
 export class NotifierService {
     private log = new Logger("BackupsNotifier");
+
+    constructor(@Optional() private readonly templates?: EmailTemplatesService) { }
 
     async send(channels: Channels, subject: string, body: string) {
         const promises: Promise<any>[] = [];
@@ -25,11 +29,17 @@ export class NotifierService {
             secure: String(SMTP_SECURE ?? "false") === "true",
             auth: SMTP_USER && SMTP_PASS ? { user: SMTP_USER, pass: SMTP_PASS } : undefined,
         });
+        let html: string | undefined;
+        if (this.templates) {
+            const mail = await this.templates.render("backup_notice", { subject_line: subject, message: body }).catch(() => null);
+            if (mail) { subject = mail.subject; body = mail.body; html = mail.html ?? undefined; }
+        }
         await transporter.sendMail({
             from: SMTP_FROM,
             to: SMTP_TO,
             subject,
             text: body,
+            ...(html ? { html } : {}),
         });
     }
 

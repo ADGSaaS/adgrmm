@@ -13,6 +13,10 @@ for (const u of ["/api/customers", "/api/devices", "/api/tickets?status=open", "
 // How the server is set up stays hidden: judge() refuses these reads, so the real controllers are never reached. The pages that show them get a SAMPLE instead (further down).
 for (const u of ["/api/admin/system", "/api/admin/diagnostics", "/api/admin/environment", "/api/admin/database", "/api/admin/migrations", "/api/admin/storage/connections", "/api/admin/backups/config", "/api/admin/sso", "/api/admin/email", "/api/admin/secrets-status", "/api/admin/integrations", "/api/admin/webhooks", "/api/admin/data/export/customers", "/api/admin/sessions", "/api/provisioning/enrollment-keys", "/api/provisioning/installer-bundles", "/api/users/me/tokens", "/api/devices/abc/secrets", "/api/notifications/channels", "/api/remote-recordings"]) check(`hidden ${u}`, v("GET", u) === "refuse");
 
+// Email templates, the shared email frame and the ticket email settings can be read but never changed (editing is inert in the demo).
+for (const u of ["/api/admin/email-templates", "/api/admin/email-templates/ticket_closed/history", "/api/admin/email-frame", "/api/admin/ticket-emails"]) check(`read ${u}`, v("GET", u) === "pass");
+for (const [m, u] of [["PUT", "/api/admin/email-templates/ticket_closed"], ["DELETE", "/api/admin/email-templates/ticket_closed"], ["POST", "/api/admin/email-templates/ticket_closed/test"], ["POST", "/api/admin/email-templates/ticket_closed/preview"], ["PUT", "/api/admin/email-frame"], ["DELETE", "/api/admin/email-frame"], ["POST", "/api/admin/email-frame/preview"], ["PUT", "/api/admin/ticket-emails/closed"], ["DELETE", "/api/admin/ticket-emails/closed"]]) check(`no ${m} ${u}`, v(m, u) === "refuse");
+
 // No device can be added, and no agent can enroll.
 for (const [m, u] of [["POST", "/api/agent/enroll"], ["POST", "/api/provisioning/enrollment-keys"], ["POST", "/api/provisioning/installer-bundles"], ["POST", "/api/provisioning/endpoints"], ["POST", "/api/agent/ping"], ["POST", "/api/admin/agents"]]) check(`no ${m} ${u}`, v(m, u) === "refuse");
 

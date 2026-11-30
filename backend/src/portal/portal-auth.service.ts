@@ -1,10 +1,10 @@
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
 import * as bcrypt from "bcryptjs";
 import type { Request } from "express";
 import { PrismaService } from "../storage/prisma.service";
 import { SmtpService } from "../smtp/smtp.service";
-import { EmailTemplatesService } from "../templates/email-templates.service";
 import { AuthRateLimiter } from "../auth/auth-rate-limiter.service";
 import { AuditService } from "../audit/audit.service";
 import { PortalSettingsService } from "./portal-settings.service";
@@ -179,7 +179,7 @@ export class PortalAuthService {
             valid_hours: String(RESET_HOURS),
             features: s.modules.includes("invoices") ? " and invoices" : "",
         }, a.organization_id);
-        const res = await this.smtp.sendPlain(kind === "invite" ? "invites" : "password_resets", a.email, mail.subject, mail.body);
+        const res = await this.smtp.sendPlain(kind === "invite" ? "invites" : "password_resets", a.email, mail.subject, mail.body, mail.html ?? undefined);
         if (!res.ok) return { sent: false, message: res.result };
         return { sent: true };
     }

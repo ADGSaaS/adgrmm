@@ -1,10 +1,10 @@
 // The technician schedule: visits booked against tickets, working hours, time off, conflict warnings and the invites.
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
 import { ClientAccessService } from "../reports/client-access.service";
 import { SmtpService } from "../smtp/smtp.service";
-import { EmailTemplatesService } from "../templates/email-templates.service";
 import { TicketTimeService } from "../tickets/ticket-time.service";
 import {
     ACTIVE_STATUSES, MAX_TECHS_PER_VISIT, VISIT_STATUSES, buildIcs, defaultHours, describeSpan, isValidTimeZone, parseHours, parseRange, withinWorkingHours,
@@ -336,7 +336,7 @@ export class ScheduleService {
                         name: nameOf(u), what, ticket: ticketLabel, customer: clientName, when,
                         location_line: v.location ? `Where: ${v.location}` : "", notes_line: v.notes ? `Notes: ${v.notes}` : "", link: base ? `${base}/tickets/${v.ticket_id}` : "",
                     }, orgId);
-                    const r = await this.smtp.sendWithAttachment("tickets", u.email, msg.subject, msg.body, attach);
+                    const r = await this.smtp.sendWithAttachment("tickets", u.email, msg.subject, msg.body, attach, msg.html ?? undefined);
                     if (r.ok) result.techs++;
                     else result.note = r.result;
                 }
@@ -355,7 +355,7 @@ export class ScheduleService {
                     const msg = await this.templates.render("visit_customer", {
                         name: name || "there", company, what: what === "changed" ? "rescheduled" : what, ticket: ticketLabel, when, technicians: users.map(nameOf).join(", "), location_line: v.location ? `Where: ${v.location}` : "",
                     }, orgId);
-                    const r = await this.smtp.sendWithAttachment("tickets", String(to), msg.subject, msg.body, attach);
+                    const r = await this.smtp.sendWithAttachment("tickets", String(to), msg.subject, msg.body, attach, msg.html ?? undefined);
                     if (r.ok) {
                         result.customer = true;
                         await this.prisma.ticket_visits.updateMany({ where: { id: v.id }, data: { customer_notified_at: new Date() } });

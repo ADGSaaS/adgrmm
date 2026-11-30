@@ -1,4 +1,5 @@
 // backend/src/billing/billing.service.ts
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { Prisma } from "@prisma/client";
@@ -6,7 +7,6 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { SmtpService } from "../smtp/smtp.service";
-import { EmailTemplatesService } from "../templates/email-templates.service";
 import { decryptSecret, encryptSecret } from "../common/secret-box";
 import { addDays, addMonths, computeTotals, csvCell, formatMoney, lineAmount, parseDateOnly, toDateOnly } from "./billing.util";
 import { renderInvoicePdf } from "./invoice-pdf";
@@ -885,7 +885,7 @@ export class BillingService {
             due_line: row.due_date && noun === "invoice" ? `It is due on ${toDateOnly(row.due_date)}.` : "",
             link_line: link ? `You can view it${noun === "invoice" && settings.stripe_secret_key ? " and pay online" : ""} here: ${link}` : "",
         }, row.organization_id);
-        const result = await this.smtp.sendWithAttachment("reports", recipient, mail.subject, mail.body, { filename, content: data, contentType: "application/pdf" });
+        const result = await this.smtp.sendWithAttachment("reports", recipient, mail.subject, mail.body, { filename, content: data, contentType: "application/pdf" }, mail.html ?? undefined);
 
         return { ...this.presentInvoice(row), emailed: result.ok, emailError: result.ok ? null : result.result };
     }

@@ -1,3 +1,4 @@
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { Prisma } from "@prisma/client";
@@ -102,7 +103,7 @@ export class SlaService {
     private readonly log = new Logger(SlaService.name);
     private running = false;
 
-    constructor(private readonly prisma: PrismaService, private readonly webhooks: WebhooksService, private readonly smtp: SmtpService) { }
+    constructor(private readonly prisma: PrismaService, private readonly webhooks: WebhooksService, private readonly smtp: SmtpService, private readonly templates?: EmailTemplatesService) { }
 
     /* ------------------------------ calendars ------------------------------ */
 
@@ -633,9 +634,15 @@ export class SlaService {
             await this.prisma.ticket_notices.createMany({ data: people.map((p) => ({ id: randomUUID(), organization_id: t.organization_id, user_id: p.id, ticket_id: t.id, kind: kind === "warning" ? "sla_warning" : "sla_breached", title, body: detail })) });
             if (cfg.email) {
                 const base = (process.env.PUBLIC_CONSOLE_URL || "").replace(/\/+$/, "");
-                const text = `${title}\n\n${detail}\n${base ? `\n${base}/tickets/${t.id}\n` : ""}\nSent by the SLA rules in ADG RMM.`;
+                let subject = title;
+                let text = `${title}\n\n${detail}\n${base ? `\n${base}/tickets/${t.id}\n` : ""}\nSent by the SLA rules in ADG RMM.`;
+                let html: string | undefined;
+                if (this.templates) {
+                    const mail = await this.templates.render("sla_escalation", { kind, title, detail, ticket_number: String(number), ticket_subject: t.subject, link_line: base ? `${base}/tickets/${t.id}` : "" }, t.organization_id);
+                    subject = mail.subject; text = mail.body; html = mail.html ?? undefined;
+                }
                 for (const p of people) {
-                    const sent = await this.smtp.sendPlain("alerts", p.email, title, text).catch((e: Error) => ({ ok: false, result: e.message }));
+                    const sent = await this.smtp.sendPlain("alerts", p.email, subject, text, html).catch((e: Error) => ({ ok: false, result: e.message }));
                     if (!sent.ok) this.log.warn(`SLA email to ${p.email} not sent: ${sent.result}`);
                 }
             }

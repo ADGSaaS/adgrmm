@@ -178,7 +178,10 @@ async function main() {
         assert.equal(r.subject, "Welcome Jordan Lee");
         assert.match(r.body, /^Go to https:\/\/portal\.example\.com\/set-password/);
         assert.equal((await list()).find((i) => i.key === "portal_invite").customized, false);
-        assert.equal((await call("/api/admin/email-templates/portal_invite/preview", { method: "POST", token: admin.token, body: { subject: "{{bad}}", body: "{{link}}" } })).status, 400);
+        // An unknown variable renders empty and is flagged; it is saving that refuses it.
+        const flagged = await json("/api/admin/email-templates/portal_invite/preview", { method: "POST", token: admin.token, body: { subject: "Hi{{bad}}", body: "{{link}}" } });
+        assert.deepEqual(flagged.unknown, ["bad"]);
+        assert.equal(flagged.subject, "Hi");
     });
 
     await test("a test email goes to the address given, with sample values and a note that it is a test", async () => {
@@ -254,8 +257,8 @@ async function main() {
         const r = await json(`/api/notifications/channels/${ch.id}/test`, { method: "POST", token: admin.token });
         assert.equal(r.ok, true, r.message);
         const t = text(mailSince(before)[0].raw);
-        assert.match(t, /Subject: ALERT Test: Test notification from AdgRmm/);
-        assert.match(t, /\r\nTest notification from AdgRmm\r\n\r\nIf this arrived, this channel works\.$/);
+        assert.match(t, /Subject: ALERT Test: Test notification from /);
+        assert.match(t, /Content-Type: text\/plain[\s\S]*\r\nTest notification from [^\r]+\r\n\r\nIf this arrived, this channel works\.\r\n/);
         await call(`/api/notifications/channels/${ch.id}`, { method: "DELETE", token: admin.token });
     });
 

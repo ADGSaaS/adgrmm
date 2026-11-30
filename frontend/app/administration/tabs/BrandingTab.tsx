@@ -1035,7 +1035,7 @@ export default function BrandingTab({ push }: BrandingTabProps) {
                         <Card className="h-full">
                             <CardHeader>
                                 <CardTitle className="text-base">Email Header HTML</CardTitle>
-                                <CardDescription>Template snippet injected at the start of outbound emails.</CardDescription>
+                                <CardDescription>Template snippet injected at the start of outbound emails. Your logo and colour above are used in the shared email frame too; signature, company details and the footer note are set in <a className="underline underline-offset-2" href="/administration?tab=templates">Templates</a> (Shared frame). Leave the stock text unchanged to use the built-in header.</CardDescription>
                             </CardHeader>
                             <CardContent>
                                 <LabeledTextarea

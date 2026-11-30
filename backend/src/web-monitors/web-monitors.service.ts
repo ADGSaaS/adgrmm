@@ -3,6 +3,7 @@
 // Domain, DNS and certificate monitors: the list a person keeps, the checks that run on a schedule, and what is done with the news.
 // News goes three ways: the list itself (state and detail), outbound webhooks (monitor.failed, monitor.recovered; Slack and Teams
 // included, see webhook-chat.ts) and an email to the recipients of the alert notification channels of type email.
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { Prisma } from "@prisma/client";
@@ -56,6 +57,7 @@ export class WebMonitorsService {
         private readonly access: ClientAccessService,
         private readonly hooks: WebhooksService,
         private readonly smtp: SmtpService,
+        private readonly templates?: EmailTemplatesService,
     ) { }
 
     private async orgOf(actor: Actor) { return actor.organizationId || (await this.orgs.getDefaultOrganizationId()); }
@@ -265,10 +267,15 @@ export class WebMonitorsService {
         const to = [...new Set(channels.flatMap((c) => ((c.config as { recipients?: string[] } | null)?.recipients ?? [])))];
         if (!to.length) return;
         const label = what === "recovered" ? "Recovered" : severity === "warning" ? "Warning" : severity === "error" ? "Could not be checked" : "Problem";
-        const subject = `${label}: ${KIND_LABEL[m.kind].toLowerCase()} monitor ${m.name}${m.client_name ? ` (${m.client_name})` : ""}`;
+        let subject = `${label}: ${KIND_LABEL[m.kind].toLowerCase()} monitor ${m.name}${m.client_name ? ` (${m.client_name})` : ""}`;
         const base = this.consoleUrl();
-        const body = [`${KIND_LABEL[m.kind]} of ${m.host}${m.kind === "certificate" ? `:${m.port}` : ""}`, m.client_name ? `Customer: ${m.client_name}` : "", detail, base ? `Open it: ${base}/monitoring/web` : ""].filter(Boolean).join("\n");
-        const r = await this.smtp.sendPlain("alerts", to.join(", "), subject, body);
+        let body = [`${KIND_LABEL[m.kind]} of ${m.host}${m.kind === "certificate" ? `:${m.port}` : ""}`, m.client_name ? `Customer: ${m.client_name}` : "", detail, base ? `Open it: ${base}/monitoring/web` : ""].filter(Boolean).join("\n");
+        let html: string | undefined;
+        if (this.templates) {
+            const mail = await this.templates.render("web_monitor", { label, kind_lower: KIND_LABEL[m.kind].toLowerCase(), name: m.name, customer_suffix: m.client_name ? ` (${m.client_name})` : "", summary: body }, m.organization_id);
+            subject = mail.subject; body = mail.body; html = mail.html ?? undefined;
+        }
+        const r = await this.smtp.sendPlain("alerts", to.join(", "), subject, body, html);
         if (!r.ok) throw new Error(r.result);
     }
 }

@@ -1,3 +1,4 @@
+import { TemplatesModule } from "../templates/templates.module";
 import { Module } from "@nestjs/common";
 import { AccessModule } from "../access/access.module";
 import { AutoRepairModule } from "../auto-repair/auto-repair.module";
@@ -11,7 +12,7 @@ import { AgentTrayController, DeviceChatController, TrayAdminController } from "
 import { DeviceTrayService } from "./device-tray.service";
 
 @Module({
-    imports: [StorageModule, AccessModule, AuditModule, TicketsModule, ServiceDeskModule, SmtpModule, AutoRepairModule, WebhooksModule],
+    imports: [TemplatesModule, StorageModule, AccessModule, AuditModule, TicketsModule, ServiceDeskModule, SmtpModule, AutoRepairModule, WebhooksModule],
     controllers: [AgentTrayController, TrayAdminController, DeviceChatController],
     providers: [DeviceTrayService],
     exports: [DeviceTrayService],

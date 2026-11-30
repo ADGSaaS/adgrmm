@@ -1,4 +1,5 @@
 // backend/src/reports/reports.service.ts
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { PrismaService } from "../storage/prisma.service";
@@ -79,6 +80,7 @@ export class ReportsService {
         private readonly endpoint: EndpointReportsService,
         private readonly full: FullReportService,
         private readonly custom: CustomReportsService,
+        private readonly templates?: EmailTemplatesService,
     ) { }
 
     /** Only measured facts. Where something was not measured, the field is null rather than a guess. */
@@ -573,7 +575,12 @@ export class ReportsService {
 
     /** Sends a message and writes down what happened, whether it went or not. */
     private async sendLogged(ctx: DeliveryContext | undefined, to: string, subject: string, text: string, attachments: Array<{ filename: string; content: Buffer; contentType: string }>) {
-        const result = await this.smtp.sendWithAttachment("reports", to, subject, text, attachments);
+        let html: string | undefined;
+        if (this.templates) {
+            const mail = await this.templates.render("report_delivery", { subject_line: subject, summary: text });
+            subject = mail.subject; text = mail.body; html = mail.html ?? undefined;
+        }
+        const result = await this.smtp.sendWithAttachment("reports", to, subject, text, attachments, html);
         if (ctx) {
             ctx.logged = true;
             await this.logDelivery(ctx, { ok: result.ok, subject, attachments: attachments.map((a) => a.filename).join(", "), result: result.ok ? "Sent" : null, error: result.ok ? null : result.result });

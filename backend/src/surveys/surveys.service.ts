@@ -1,3 +1,4 @@
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, ConflictException, GoneException, HttpException, HttpStatus, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,6 @@ import { AuditService } from "../audit/audit.service";
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { SmtpService } from "../smtp/smtp.service";
-import { EmailTemplatesService } from "../templates/email-templates.service";
 import { WebhooksService } from "../webhooks/webhooks.service";
 import type { PortalActor } from "../portal/portal-auth.service";
 import { DEFAULT_SETTINGS, cleanComment, cleanScore, mergeSettings, ratingLinks, readSurveyToken, signSurveyToken, skipReason, type SurveySettings } from "./survey-core";
@@ -242,7 +242,7 @@ export class SurveysService {
             rating_links: ratingLinks(base, token, s.scale),
             valid_days: String(Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 86_400_000))),
         }, row.organization_id);
-        return { subject: reminder ? `Reminder: ${mail.subject}` : mail.subject, body: mail.body };
+        return { subject: reminder ? `Reminder: ${mail.subject}` : mail.subject, body: mail.body, html: mail.html ?? undefined };
     }
 
     private async load(id: string): Promise<Row | null> {
@@ -265,7 +265,7 @@ export class SurveysService {
         let error: string | null = null;
         try {
             const mail = await this.compose(row, s, expiresAt, reminder);
-            const res = await this.smtp.sendPlain("tickets", row.recipient_email, mail.subject, mail.body);
+            const res = await this.smtp.sendPlain("tickets", row.recipient_email, mail.subject, mail.body, mail.html);
             if (!res.ok) error = res.result;
         } catch (e: any) {
             error = String(e?.message ?? "Could not send");
@@ -402,7 +402,7 @@ export class SurveysService {
             comment: row.comment ?? "",
             link_line: consoleBase ? `Open the ticket: ${consoleBase}/tickets/${row.ticket_id}` : "",
         }, row.organization_id);
-        for (const p of people) await this.smtp.sendPlain("alerts", String(p.email), mail.subject, mail.body).catch(() => undefined);
+        for (const p of people) await this.smtp.sendPlain("alerts", String(p.email), mail.subject, mail.body, mail.html ?? undefined).catch(() => undefined);
     }
 
     /* ------------------------------ staff and portal ------------------------------ */

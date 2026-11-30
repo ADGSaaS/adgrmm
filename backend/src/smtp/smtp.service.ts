@@ -276,8 +276,8 @@ export class SmtpService {
         }
     }
 
-    /** Sends one plain text message through the mailbox set up for this purpose. */
-    async sendPlain(purpose: EmailPurpose, to: string, subject: string, text: string) {
+    /** Sends one message through the mailbox set up for this purpose: plain text, with an HTML version alongside when `html` is given. */
+    async sendPlain(purpose: EmailPurpose, to: string, subject: string, text: string, html?: string) {
         const all = await this.repo.getAllRaw();
         const r = all[purpose];
         if (!r?.smtp_host || !r?.smtp_port || !r?.smtp_from_address) {
@@ -288,7 +288,7 @@ export class SmtpService {
         if (!opts) return { ok: false, result: message! };
 
         try {
-            await this.nodemailerTransport(opts).sendMail({ from: r.smtp_from_address, to, subject, text });
+            await this.nodemailerTransport(opts).sendMail({ from: r.smtp_from_address, to, subject, text, ...(html ? { html } : {}) });
             return { ok: true, result: "Sent" };
         } catch (e: any) {
             return { ok: false, result: this.formatMailError(e) };
@@ -302,6 +302,7 @@ export class SmtpService {
         subject: string,
         text: string,
         attachment?: { filename: string; content: Buffer; contentType: string } | Array<{ filename: string; content: Buffer; contentType: string }>,
+        html?: string,
     ) {
         const all = await this.repo.getAllRaw();
         const r = all[purpose]?.smtp_host ? all[purpose] : all.alerts;
@@ -313,7 +314,7 @@ export class SmtpService {
         if (!opts) return { ok: false, result: message! };
 
         try {
-            await this.nodemailerTransport(opts).sendMail({ from: r.smtp_from_address, to, subject, text, attachments: attachment ? (Array.isArray(attachment) ? attachment : [attachment]) : [] });
+            await this.nodemailerTransport(opts).sendMail({ from: r.smtp_from_address, to, subject, text, ...(html ? { html } : {}), attachments: attachment ? (Array.isArray(attachment) ? attachment : [attachment]) : [] });
             return { ok: true, result: "Sent" };
         } catch (e: any) {
             return { ok: false, result: this.formatMailError(e) };

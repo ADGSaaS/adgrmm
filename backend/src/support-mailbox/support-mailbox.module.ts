@@ -1,3 +1,4 @@
+import { TemplatesModule } from "../templates/templates.module";
 import { Module } from "@nestjs/common";
 import { SmtpModule } from "../smtp/smtp.module";
 import { StorageModule } from "../storage/storage.module";
@@ -7,7 +8,7 @@ import { SupportMailboxController } from "./support-mailbox.controller";
 import { SupportMailboxService } from "./support-mailbox.service";
 
 @Module({
-    imports: [StorageModule, SmtpModule, WebhooksModule, ServiceDeskModule],
+    imports: [TemplatesModule, StorageModule, SmtpModule, WebhooksModule, ServiceDeskModule],
     controllers: [SupportMailboxController],
     providers: [SupportMailboxService],
     exports: [SupportMailboxService],

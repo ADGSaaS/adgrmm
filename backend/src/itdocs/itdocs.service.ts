@@ -1,4 +1,5 @@
 // backend/src/itdocs/itdocs.service.ts
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { AssetsService } from "../assets/assets.service";
 import { ClientAccessService, deviceWhereOf, type AccessScope } from "../reports/client-access.service";
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
@@ -49,6 +50,7 @@ export class ItDocsService {
         private readonly smtp: SmtpService,
         private readonly assets: AssetsService,
         private readonly access: ClientAccessService,
+        private readonly templates?: EmailTemplatesService,
     ) { }
 
     private orgId() {
@@ -282,7 +284,14 @@ export class ItDocsService {
             .sort((a, b) => a.daysLeft - b.daysLeft)
             .map(({ asset, daysLeft }) => `${asset.clients.name}: ${asset.name} (${asset.kind}) ${daysLeft < 0 ? `expired ${-daysLeft} days ago` : daysLeft === 0 ? "expires today" : `expires in ${daysLeft} days`}, on ${dateOnly(asset.expires_at)}`);
 
-        const result = await this.smtp.sendWithAttachment("alerts", recipients.join(", "), `${toNotify.length} item${toNotify.length === 1 ? "" : "s"} expiring soon`, lines.join("\n"));
+        let subject = `${toNotify.length} item${toNotify.length === 1 ? "" : "s"} expiring soon`;
+        let text = lines.join("\n");
+        let html: string | undefined;
+        if (this.templates) {
+            const mail = await this.templates.render("expiry_notice", { count: String(toNotify.length), items: toNotify.length === 1 ? "item" : "items", lines: text });
+            subject = mail.subject; text = mail.body; html = mail.html ?? undefined;
+        }
+        const result = await this.smtp.sendWithAttachment("alerts", recipients.join(", "), subject, text, undefined, html);
         // Marked only once sent, so a mail problem means it tries again rather than staying silent.
         if (!result.ok) {
             this.logger.warn(`Could not send expiry notices: ${result.result}`);

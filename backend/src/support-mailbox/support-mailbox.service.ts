@@ -1,3 +1,4 @@
+import { TicketMailService } from "../templates/ticket-mail.service";
 import { BadRequestException, Injectable, Logger } from "@nestjs/common";
 import { Cron, CronExpression } from "@nestjs/schedule";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -84,7 +85,8 @@ export class SupportMailboxService {
         private readonly smtpRepo: SmtpRepository,
         private readonly smtp: SmtpService,
         private readonly webhooks: WebhooksService,
-        private readonly desk?: ServiceDeskService
+        private readonly desk?: ServiceDeskService,
+        private readonly ticketMail?: TicketMailService,
     ) { }
 
     /** The IMAP login (and the address replies come from) saved under the Tickets purpose in the email settings. */
@@ -553,11 +555,21 @@ export class SupportMailboxService {
             if (!t || !to) return { sent: false, reason: "This ticket has no requester with an email address, so nothing was emailed." };
             if (to === r.mailbox_address.toLowerCase()) return { sent: false, reason: "The requester is the support mailbox itself, so nothing was emailed." };
 
-            const subject = replySubject(Number(t.ticket_number), t.subject);
-            const message = `${text.trim()}\n\n${actor}`;
+            let subject = replySubject(Number(t.ticket_number), t.subject);
+            let message = `${text.trim()}\n\n${actor}`;
+            let html: string | undefined;
+            // Administration > Ticket emails decides whether this reply is emailed, to whom, and with which template.
+            if (this.ticketMail) {
+                const opts = { message: text.trim(), actor, subject: cleanSubject(t.subject) };
+                const plan = await this.ticketMail.replyPlan(orgId, t.id);
+                if (!plan.sendToRequester) return { sent: false, reason: await this.ticketMail.replySuppressed(orgId, t.id, plan, opts) };
+                const mail = await this.ticketMail.composeReply(orgId, t.id, plan.templateKey, opts);
+                subject = mail.subject; message = mail.body; html = mail.html ?? undefined;
+                if (plan.extra.length) void this.ticketMail.sendReplyCopies(orgId, t.id, plan, opts);
+            }
             if (viaImap) {
                 // Replies go out through the SMTP login saved under the same Tickets purpose.
-                const sent = await this.smtp.sendPlain("tickets", to, subject, message);
+                const sent = await this.smtp.sendPlain("tickets", to, subject, message, html);
                 if (!sent.ok) throw new Error(sent.result);
             } else {
                 await this.ms.graphSendMail(await this.tokenFor(r, GRAPH_SEND_SCOPE), { to, subject, text: message });

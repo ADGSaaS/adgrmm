@@ -2,6 +2,7 @@
 // built-in wording, and the rules for rendering and checking an edited one. Pure: no database, so it can be tested alone.
 import { BadRequestException } from "@nestjs/common";
 import type { EmailPurpose } from "../smtp/smtp.repository";
+import { sanitizeReport } from "./email-html";
 
 export type TemplateVariable = { name: string; description: string; sample: string };
 
@@ -17,13 +18,66 @@ export type EmailTemplateDef = {
     required: string[];
     subject: string;
     body: string;
+    /**
+     * Where the template is listed in Administration > Templates. Optional so a template added by another feature still works:
+     * without it the area is worked out from the key (see areaOf).
+     */
+    area?: EmailArea;
+    /** Who receives it, in words (for the list and the inventory). */
+    recipient?: string;
 };
+
+export type EmailArea = "tickets" | "billing" | "reports" | "alerts" | "accounts" | "system";
+export const EMAIL_AREAS: { key: EmailArea; label: string }[] = [
+    { key: "tickets", label: "Tickets" },
+    { key: "billing", label: "Billing" },
+    { key: "reports", label: "Reports" },
+    { key: "alerts", label: "Alerts" },
+    { key: "accounts", label: "Accounts" },
+    { key: "system", label: "System" },
+];
+
+/** The area a template is listed under: the one it names, or a guess from its key and mailbox purpose. */
+export function areaOf(def: EmailTemplateDef): EmailArea {
+    if (def.area) return def.area;
+    const k = def.key.toLowerCase();
+    if (/^(ticket|visit|survey|chat|sla)/.test(k)) return "tickets";
+    if (/(invoice|quote|billing|payment)/.test(k)) return "billing";
+    if (/report/.test(k)) return "reports";
+    if (/(portal|invite|reset|password|account|2fa|signup|welcome)/.test(k)) return "accounts";
+    if (/(alert|monitor|expir)/.test(k) || def.purpose === "alerts") return "alerts";
+    return "system";
+}
 
 export const SUBJECT_MAX = 200;
 export const BODY_MAX = 5000;
+/** An edited email written as HTML may be longer than plain text: markup takes room. */
+export const HTML_BODY_MAX = 30000;
+export type BodyFormat = "text" | "html";
 
 const COMPANY = { name: "company", description: "Your company name (or \"Your IT provider\" when none is set)", sample: "Acme IT Services" };
 const COMPANY_PREFIX = { name: "company_prefix", description: "Your company name followed by a colon and a space, or nothing when none is set", sample: "Acme IT Services: " };
+
+/** The variables every ticket email has (the same set, so any of them can be chosen for any event in Administration > Ticket emails). */
+export const TICKET_VARS: TemplateVariable[] = [
+    { name: "name", description: "Who the email is for: the requester, or the technician for the assigned email", sample: "Jordan Lee" },
+    COMPANY,
+    COMPANY_PREFIX,
+    { name: "ticket_number", description: "The ticket number", sample: "1042" },
+    { name: "ticket_subject", description: "The ticket's subject", sample: "Printer offline in reception" },
+    { name: "ticket_status", description: "The ticket's status", sample: "resolved" },
+    { name: "ticket_priority", description: "The ticket's priority", sample: "high" },
+    { name: "requester", description: "The person who asked for help (can be empty)", sample: "Jordan Lee" },
+    { name: "customer", description: "The customer (can be empty)", sample: "Contoso Legal" },
+    { name: "technician", description: "The technician the ticket is assigned to (can be empty)", sample: "Sam Rivera" },
+    { name: "message", description: "The text of the technician's reply (only for the reply email)", sample: "We replaced the toner and the printer is back online." },
+    { name: "actor", description: "Who wrote the reply or made the change", sample: "Sam Rivera" },
+    { name: "ticket_link_line", description: "\"Open the ticket: \" and its address in the console, or nothing", sample: "Open the ticket: https://console.example.com/tickets/7f3a" },
+    { name: "portal_link_line", description: "\"You can follow it here: \" and the ticket's address in the client portal, or nothing", sample: "You can follow it here: https://portal.example.com/tickets/7f3a" },
+];
+
+/** The keys of the ticket emails; Administration > Ticket emails offers these for every event. */
+export const TICKET_EMAIL_KEYS = ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned"];
 
 export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     {
@@ -198,7 +252,210 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
         subject: "[Low score {{score}}/5] Ticket #{{ticket_number}}: {{ticket_subject}}",
         body: ["{{requester}} rated ticket #{{ticket_number}} {{score}} out of 5.", "{{customer_line}}", "Technician: {{technician}}", "", "{{comment}}", "", "{{link_line}}"].join("\n"),
     },
+    // ---- ticket emails, chosen per event in Administration > Ticket emails. They share one set of variables, so any can be picked for any event. ----
+    {
+        key: "ticket_received",
+        label: "Ticket received (acknowledgement)",
+        description: "Sent to the person who asked for help as soon as their ticket is opened, when the Ticket received email is switched on in Administration > Ticket emails (off unless you turn it on).",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The requester",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "{{company_prefix}}We received your request [#{{ticket_number}}]",
+        body: [
+            "Hello {{name}},",
+            "",
+            "Thank you for contacting {{company}}. We have opened ticket #{{ticket_number}} for you: {{ticket_subject}}",
+            "",
+            "A member of our team will be in touch. Reply to this email if you want to add anything.",
+            "{{portal_link_line}}",
+        ].join("\n"),
+    },
+    {
+        key: "ticket_reply",
+        label: "Reply to the requester",
+        description: "Sent to the person who asked for help when a technician replies with Notify the customer ticked. The ticket tag in the subject is added back if it is removed, so that answers find their ticket.",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The requester",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "Re: {{ticket_subject}} [#{{ticket_number}}]",
+        body: ["{{message}}", "", "{{actor}}"].join("\n"),
+    },
+    {
+        key: "ticket_resolved",
+        label: "Ticket resolved",
+        description: "Sent to the person who asked for help when their ticket is marked resolved, when the Ticket resolved email is switched on in Administration > Ticket emails (off unless you turn it on).",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The requester",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "{{company_prefix}}Resolved: {{ticket_subject}} [#{{ticket_number}}]",
+        body: [
+            "Hello {{name}},",
+            "",
+            "Your ticket #{{ticket_number}} (\"{{ticket_subject}}\") has been marked as resolved.",
+            "",
+            "If the problem is not fixed, reply to this email and we will pick it up again.",
+            "{{portal_link_line}}",
+        ].join("\n"),
+    },
+    {
+        key: "ticket_closed",
+        label: "Ticket closed",
+        description: "Sent to the person who asked for help when their ticket is closed, when the Ticket closed email is switched on in Administration > Ticket emails (off unless you turn it on).",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The requester",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "{{company_prefix}}Closed: {{ticket_subject}} [#{{ticket_number}}]",
+        body: [
+            "Hello {{name}},",
+            "",
+            "Your ticket #{{ticket_number}} (\"{{ticket_subject}}\") has been closed.",
+            "",
+            "If you need more help with this, reply to this email and we will reopen it.",
+            "{{portal_link_line}}",
+        ].join("\n"),
+    },
+    {
+        key: "ticket_assigned",
+        label: "Ticket assigned (technician)",
+        description: "Sent to a technician when a ticket is assigned to them, when the Ticket assigned email is switched on in Administration > Ticket emails (off unless you turn it on).",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The technician the ticket is assigned to",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "Ticket #{{ticket_number}} assigned to you: {{ticket_subject}}",
+        body: [
+            "Hello {{name}},",
+            "",
+            "Ticket #{{ticket_number}} is now assigned to you: {{ticket_subject}}",
+            "Customer: {{customer}}",
+            "Asked by: {{requester}}",
+            "Priority: {{ticket_priority}}",
+            "",
+            "{{ticket_link_line}}",
+        ].join("\n"),
+    },
+    {
+        key: "chat_transcript",
+        label: "Chat transcript",
+        description: "Sent to the person at a computer when a chat with support ends, with a copy of what was said.",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "The person who chatted",
+        required: [],
+        variables: [
+            { name: "device_about", description: "\" about \" and the computer's name, or nothing", sample: " about FRONTDESK-PC" },
+            { name: "device", description: "The computer's name", sample: "FRONTDESK-PC" },
+            { name: "transcript", description: "The whole chat, as text", sample: "Chat transcript\nComputer: FRONTDESK-PC (Contoso Legal)\nStarted: 2026-11-17 09:02 UTC\n\n[2026-11-17 09:02 UTC] Jordan Lee: My printer is offline." },
+        ],
+        subject: "Your chat with support{{device_about}}: transcript",
+        body: "{{transcript}}",
+    },
+    {
+        key: "sla_escalation",
+        label: "SLA warning or breach",
+        description: "Sent to the people chosen in the SLA policy's escalation rules when a ticket is close to, or past, its response or resolution limit.",
+        purpose: "alerts",
+        area: "tickets",
+        recipient: "Staff chosen in the SLA policy",
+        required: [],
+        variables: [
+            { name: "kind", description: "warning or breach", sample: "breach" },
+            { name: "title", description: "One line about what happened", sample: "SLA breached: ticket #1042, first response time is up" },
+            { name: "detail", description: "The ticket, policy and priority", sample: "Printer offline (policy Standard, priority high)" },
+            { name: "ticket_number", description: "The ticket number", sample: "1042" },
+            { name: "ticket_subject", description: "The ticket's subject", sample: "Printer offline in reception" },
+            { name: "link_line", description: "The address of the ticket in the console, or nothing", sample: "https://console.example.com/tickets/7f3a" },
+        ],
+        subject: "{{title}}",
+        body: ["{{title}}", "", "{{detail}}", "", "{{link_line}}", "", "Sent by the SLA rules in ADG RMM."].join("\n"),
+    },
+    {
+        key: "report_delivery",
+        label: "Scheduled report",
+        description: "Sent with the report attached when a scheduled report (or Send now) goes to a customer or to staff.",
+        purpose: "reports",
+        area: "reports",
+        recipient: "The recipients of the report schedule",
+        required: [],
+        variables: [
+            { name: "subject_line", description: "The report's own subject line, for example the report name and period", sample: "Monthly health report, 2026-10-01 to 2026-10-31" },
+            { name: "summary", description: "The report's summary and the note about the attached file", sample: "Your health report for 2026-10-01 to 2026-10-31 is attached." },
+        ],
+        subject: "{{subject_line}}",
+        body: "{{summary}}",
+    },
+    {
+        key: "expiry_notice",
+        label: "Expiring items",
+        description: "Sent to the people on the email notification channels when certificates, licences or domains in the asset records are about to expire (at 30, 7 and 1 days).",
+        purpose: "alerts",
+        area: "alerts",
+        recipient: "Email notification channels",
+        required: [],
+        variables: [
+            { name: "count", description: "How many items", sample: "2" },
+            { name: "items", description: "\"item\" or \"items\"", sample: "items" },
+            { name: "lines", description: "One line per item", sample: "Contoso Legal: wildcard certificate (certificate) expires in 7 days, on 2026-12-07\nContoso Legal: contoso.example (domain) expires in 29 days, on 2026-12-29" },
+        ],
+        subject: "{{count}} {{items}} expiring soon",
+        body: "{{lines}}",
+    },
+    {
+        key: "web_monitor",
+        label: "Certificate, domain or DNS monitor",
+        description: "Sent to the people on the email notification channels when a web monitor finds a problem or recovers.",
+        purpose: "alerts",
+        area: "alerts",
+        recipient: "Email notification channels",
+        required: [],
+        variables: [
+            { name: "label", description: "Problem, Warning, Could not be checked or Recovered", sample: "Problem" },
+            { name: "kind_lower", description: "certificate, domain or dns", sample: "certificate" },
+            { name: "name", description: "The monitor's name", sample: "contoso.example certificate" },
+            { name: "customer_suffix", description: "The customer in brackets, or nothing", sample: " (Contoso Legal)" },
+            { name: "summary", description: "What was checked, the customer, the detail and the link", sample: "Certificate of contoso.example:443\nCustomer: Contoso Legal\nThe certificate expires in 5 days.\nOpen it: https://console.example.com/monitoring/web" },
+        ],
+        subject: "{{label}}: {{kind_lower}} monitor {{name}}{{customer_suffix}}",
+        body: "{{summary}}",
+    },
+    {
+        key: "backup_notice",
+        label: "Backup result",
+        description: "Sent to the address set in the server's environment (SMTP_TO) when a backup or restore test finishes, if email is chosen for the backup notices.",
+        purpose: "alerts",
+        area: "system",
+        recipient: "The operator address set on the server",
+        required: [],
+        variables: [
+            { name: "subject_line", description: "The notice's own subject line", sample: "Backup completed: nightly" },
+            { name: "message", description: "What happened", sample: "The nightly backup finished in 4 minutes and used 1.2 GB." },
+        ],
+        subject: "{{subject_line}}",
+        body: "{{message}}",
+    },
 ];
+
+/** Who gets each email, for the ones written before templates named their recipients. */
+const RECIPIENTS: Record<string, string> = {
+    portal_invite: "The customer's person being invited",
+    portal_reset: "The customer's person who asked for the reset",
+    alert: "Email notification channels",
+    invoice: "The customer (billing contact)",
+    visit_tech: "Each technician on the visit",
+    visit_customer: "The customer's contact",
+    survey_request: "The requester",
+    survey_low_score: "Staff chosen in Administration > Surveys",
+};
+export const recipientOf = (def: EmailTemplateDef): string => def.recipient ?? RECIPIENTS[def.key] ?? "";
 
 export function templateDef(key: string): EmailTemplateDef {
     const def = EMAIL_TEMPLATES.find((t) => t.key === key);
@@ -240,19 +497,41 @@ export function sampleValues(def: EmailTemplateDef): Record<string, string> {
 
 /** What may be saved as the wording of a template: a subject and a body that use only its variables and keep the ones it needs. */
 export function checkWording(def: EmailTemplateDef, subjectIn: unknown, bodyIn: unknown): { subject: string; body: string } {
+    const { subject, body } = checkWordingAs(def, subjectIn, bodyIn, "text");
+    return { subject, body };
+}
+
+/** The variables a text uses that the template does not have, in the order they appear. */
+export function unknownVariables(def: EmailTemplateDef, ...texts: string[]): string[] {
+    const known = new Set(def.variables.map((v) => v.name));
+    return [...new Set(texts.flatMap((t) => variablesIn(t)))].filter((n) => !known.has(n));
+}
+
+/**
+ * The same check for either format. A body written as HTML is cleaned (see email-html.ts) before it is checked and kept, so what is
+ * stored is what will be sent; `sanitised` says whether anything had to be taken out.
+ */
+export function checkWordingAs(def: EmailTemplateDef, subjectIn: unknown, bodyIn: unknown, format: BodyFormat): { subject: string; body: string; format: BodyFormat; sanitised: boolean } {
     const subject = String(subjectIn ?? "").replace(/\s+/g, " ").trim();
-    const body = String(bodyIn ?? "").replace(/\r\n?/g, "\n").trim();
+    let body = String(bodyIn ?? "").replace(/\r\n?/g, "\n").trim();
+    const max = format === "html" ? HTML_BODY_MAX : BODY_MAX;
     if (!subject) throw new BadRequestException("Give the email a subject.");
     if (!body) throw new BadRequestException("Write the email's text.");
     if (subject.length > SUBJECT_MAX) throw new BadRequestException(`The subject is too long (${SUBJECT_MAX} characters at most).`);
-    if (body.length > BODY_MAX) throw new BadRequestException(`The text is too long (${BODY_MAX} characters at most).`);
-    const known = new Set(def.variables.map((v) => v.name));
-    const unknown = [...new Set([...variablesIn(subject), ...variablesIn(body)])].filter((n) => !known.has(n));
+    if (body.length > max) throw new BadRequestException(`The text is too long (${max} characters at most).`);
+    let sanitised = false;
+    if (format === "html") {
+        const r = sanitizeReport(body);
+        body = r.html.trim();
+        sanitised = r.changed;
+        if (!body) throw new BadRequestException("Write the email's text.");
+    }
+    const unknown = unknownVariables(def, subject, body);
     if (unknown.length) {
         throw new BadRequestException(`${unknown.map((n) => `{{${n}}}`).join(", ")} ${unknown.length === 1 ? "is not a variable" : "are not variables"} this email can use. You can use: ${def.variables.map((v) => `{{${v.name}}}`).join(", ")}.`);
     }
     const used = new Set([...variablesIn(subject), ...variablesIn(body)]);
     const missing = def.required.filter((n) => !used.has(n));
     if (missing.length) throw new BadRequestException(`The text must include ${missing.map((n) => `{{${n}}}`).join(", ")}, or the person cannot use the email.`);
-    return { subject, body };
+    return { subject, body, format, sanitised };
 }

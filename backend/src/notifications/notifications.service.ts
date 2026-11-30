@@ -1,4 +1,5 @@
 // backend/src/notifications/notifications.service.ts
+import { EmailTemplatesService } from "../templates/email-templates.service";
 import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { createHmac, randomBytes } from "node:crypto";
@@ -6,7 +7,6 @@ import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { PrismaService } from "../storage/prisma.service";
 import { SmtpService } from "../smtp/smtp.service";
-import { EmailTemplatesService } from "../templates/email-templates.service";
 import { decryptSecret, encryptSecret } from "../common/secret-box";
 import { isPrivateAddress, safePost } from "../common/ssrf-guard";
 import { looksLikeEmail } from "../common/text-util";
@@ -383,7 +383,7 @@ export class NotificationsService {
             alerts_line: console && alert.id ? `All alerts: ${console}/alerts` : "",
         });
 
-        const result = await this.smtp.sendPlain("alerts", (config.recipients ?? []).join(", "), mail.subject, mail.body);
+        const result = await this.smtp.sendPlain("alerts", (config.recipients ?? []).join(", "), mail.subject, mail.body, mail.html ?? undefined);
         if (!result.ok) throw new Error(result.result);
     }
 

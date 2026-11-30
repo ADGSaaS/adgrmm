@@ -1,3 +1,4 @@
+import { TicketMailService } from "../templates/ticket-mail.service";
 import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { fireWorkflow } from "../workflows/workflows.bus";
 import { Prisma, ticket_priority, ticket_status } from "@prisma/client";
@@ -250,7 +251,7 @@ function relationFilters(q: ListTicketsQuery): Prisma.Sql[] {
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService) { }
+  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService, private readonly ticketMail?: TicketMailService) { }
 
   async list(
     q: ListTicketsQuery,
@@ -805,6 +806,15 @@ export class TicketsService {
       if (changes.length > 0) void this.webhooks.emitTicket("ticket.updated", id, { changes: changes.map((c) => ({ field: c.field.replace(/^custom:/, ""), from: c.from, to: c.to })), changedBy: actor }, after.orgId ?? undefined);
     } catch {
       // ignore
+    }
+
+    // Emails for the new status or assignee, as the settings in Administration > Ticket emails say (nothing is sent unless they are switched on).
+    if (this.ticketMail) {
+      const to = data.status !== undefined ? String(data.status) : null;
+      if (to && to !== String(before.row.status)) {
+        if (to === "resolved" || to === "closed") await this.ticketMail.fire(to, id, { actor });
+      }
+      if (data.assignee_user_id && data.assignee_user_id !== before.row.assignee_user_id) await this.ticketMail.fire("assigned", id, { actor, actorUserId: req?.user?.id ? String(req.user.id) : null });
     }
 
     // The SLA clocks follow status, priority, queue and customer. A technician taking the ticket out of "open" counts as the first response.

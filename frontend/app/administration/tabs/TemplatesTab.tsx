@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { jfetch } from "@/lib/api";
 import { TicketFieldInputs, useTicketFieldDefs, valuesFromSaved, valuesToBody, type FieldValues } from "@/components/tickets/ticket-custom-fields";
 import type { ToastFn } from "../types";
+import EmailTemplatesPanel from "./EmailTemplatesPanel";
 
 const messageOf = (e: unknown) => {
     const raw = e instanceof Error ? e.message : "Something went wrong.";
@@ -22,13 +23,13 @@ const messageOf = (e: unknown) => {
 type Section = "tickets" | "emails";
 
 export default function TemplatesTab({ push }: { push: ToastFn }) {
-    const [section, setSection] = React.useState<Section>("tickets");
+    const [section, setSection] = React.useState<Section>(() => (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("template") ? "emails" : "tickets"));
     return (
         <div className="grid w-full min-w-0 gap-6">
             <div>
                 <h2 className="flex items-center gap-2 text-xl font-semibold tracking-tight"><FileSignature className="h-5 w-5" aria-hidden /> Templates</h2>
                 <p className="mt-1 text-sm text-muted-foreground">
-                    Ticket templates save typing when the same kind of ticket comes up again and again. Email templates change the wording of what the system sends by itself.
+                    Ticket templates save typing when the same kind of ticket comes up again and again. Email templates change the wording and the look of every email the system sends by itself, in one shared frame.
                     Reply text that technicians insert into a ticket (canned responses and snippets) is managed in the{" "}
                     <a className="underline underline-offset-2" href="/administration?tab=ticketing">Ticketing tab</a>.
                 </p>
@@ -38,7 +39,7 @@ export default function TemplatesTab({ push }: { push: ToastFn }) {
                     <button key={k} role="tab" aria-selected={section === k} onClick={() => setSection(k)} className={`rounded-md px-4 py-1.5 font-medium ${section === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
                 ))}
             </div>
-            {section === "tickets" ? <TicketTemplates push={push} /> : <EmailTemplates push={push} />}
+            {section === "tickets" ? <TicketTemplates push={push} /> : <EmailTemplatesPanel push={push} />}
         </div>
     );
 }
@@ -198,189 +199,5 @@ function TicketTemplateDialog({ editing, defs, onClose, onSaved, push }: { editi
                 </DialogFooter>
             </DialogContent>
         </Dialog>
-    );
-}
-
-/* ------------------------------ email templates ------------------------------ */
-
-type Variable = { name: string; description: string; sample: string };
-type EmailTemplate = {
-    key: string; label: string; description: string; purpose: string; variables: Variable[]; required: string[];
-    subject: string; body: string; defaultSubject: string; defaultBody: string; customized: boolean;
-};
-
-function EmailTemplates({ push }: { push: ToastFn }) {
-    const [items, setItems] = React.useState<EmailTemplate[] | null>(null);
-    const [key, setKey] = React.useState<string>("");
-
-    const load = React.useCallback(async () => {
-        try {
-            const r = (await jfetch<{ items: EmailTemplate[] }>("/api/admin/email-templates")).items;
-            setItems(r);
-            setKey((k) => k || r[0]?.key || "");
-        } catch (e) {
-            setItems([]);
-            push({ title: "Could not load email templates", desc: messageOf(e), kind: "destructive" });
-        }
-    }, [push]);
-    React.useEffect(() => { void load(); }, [load]);
-
-    if (!items) return <div className="p-4 text-sm text-muted-foreground">Loading…</div>;
-    const current = items.find((i) => i.key === key);
-
-    return (
-        <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
-            <ul className="grid content-start gap-1" aria-label="Emails">
-                {items.map((i) => (
-                    <li key={i.key}>
-                        <button onClick={() => setKey(i.key)} aria-current={i.key === key} className={`w-full rounded-md border px-3 py-2 text-left text-sm ${i.key === key ? "border-primary bg-primary/5" : "hover:bg-muted/50"}`}>
-                            <div className="font-medium">{i.label}</div>
-                            <div className="text-xs text-muted-foreground">{i.customized ? "Edited" : "Built-in wording"}</div>
-                        </button>
-                    </li>
-                ))}
-            </ul>
-            {current ? <EmailEditor key={current.key + current.customized} t={current} push={push} onChanged={load} /> : null}
-        </div>
-    );
-}
-
-function EmailEditor({ t, push, onChanged }: { t: EmailTemplate; push: ToastFn; onChanged: () => Promise<void> }) {
-    const [subject, setSubject] = React.useState(t.subject);
-    const [body, setBody] = React.useState(t.body);
-    const [preview, setPreview] = React.useState<{ subject: string; body: string } | null>(null);
-    const [problem, setProblem] = React.useState<string | null>(null);
-    const [busy, setBusy] = React.useState(false);
-    const [to, setTo] = React.useState("");
-    const [testResult, setTestResult] = React.useState<{ ok: boolean; message: string } | null>(null);
-    const subjectRef = React.useRef<HTMLInputElement>(null);
-    const bodyRef = React.useRef<HTMLTextAreaElement>(null);
-    const lastField = React.useRef<"subject" | "body">("body");
-
-    const changed = subject !== t.subject || body !== t.body;
-
-    // The preview follows what is typed, filled in with sample values by the server.
-    React.useEffect(() => {
-        let cancelled = false;
-        const timer = window.setTimeout(async () => {
-            try {
-                const r = await jfetch<{ subject: string; body: string }>(`/api/admin/email-templates/${t.key}/preview`, { method: "POST", body: { subject, body } });
-                if (cancelled) return;
-                setPreview(r);
-                setProblem(null);
-            } catch (e) {
-                if (!cancelled) setProblem(messageOf(e));
-            }
-        }, 250);
-        return () => { cancelled = true; window.clearTimeout(timer); };
-    }, [t.key, subject, body]);
-
-    function insert(name: string) {
-        const token = `{{${name}}}`;
-        const useSubject = lastField.current === "subject";
-        const el = useSubject ? subjectRef.current : bodyRef.current;
-        const text = useSubject ? subject : body;
-        const at = el?.selectionStart ?? text.length;
-        const end = el?.selectionEnd ?? at;
-        const next = text.slice(0, at) + token + text.slice(end);
-        if (useSubject) setSubject(next); else setBody(next);
-        requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(at + token.length, at + token.length); });
-    }
-
-    async function save() {
-        setBusy(true);
-        try {
-            await jfetch(`/api/admin/email-templates/${t.key}`, { method: "PUT", body: { subject, body } });
-            push({ title: `${t.label} saved`, kind: "success" });
-            await onChanged();
-        } catch (e) {
-            push({ title: "Could not save", desc: messageOf(e), kind: "destructive" });
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function reset() {
-        if (!window.confirm("Go back to the built-in wording? Your edits to this email are lost.")) return;
-        setBusy(true);
-        try {
-            if (t.customized) await jfetch(`/api/admin/email-templates/${t.key}`, { method: "DELETE" });
-            setSubject(t.defaultSubject);
-            setBody(t.defaultBody);
-            push({ title: "Built-in wording restored", kind: "success" });
-            await onChanged();
-        } catch (e) {
-            push({ title: "Could not reset", desc: messageOf(e), kind: "destructive" });
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    async function sendTest() {
-        setBusy(true);
-        setTestResult(null);
-        try {
-            // What is on screen is sent, saved or not.
-            setTestResult(await jfetch<{ ok: boolean; message: string }>(`/api/admin/email-templates/${t.key}/test`, { method: "POST", body: { to, subject, body } }));
-        } catch (e) {
-            setTestResult({ ok: false, message: messageOf(e) });
-        } finally {
-            setBusy(false);
-        }
-    }
-
-    return (
-        <div className="grid min-w-0 gap-4">
-            <div>
-                <h3 className="text-base font-semibold">{t.label}</h3>
-                <p className="text-sm text-muted-foreground">{t.description} It goes out through the <b>{t.purpose.replace("_", " ")}</b> mailbox set up under Email.</p>
-            </div>
-
-            <div className="grid gap-1">
-                <Label htmlFor="et-subject">Subject</Label>
-                <Input id="et-subject" ref={subjectRef} value={subject} maxLength={200} onFocus={() => { lastField.current = "subject"; }} onChange={(e) => setSubject(e.target.value)} />
-            </div>
-            <div className="grid gap-1">
-                <Label htmlFor="et-body">Text</Label>
-                <Textarea id="et-body" ref={bodyRef} rows={11} value={body} className="font-mono text-sm" onFocus={() => { lastField.current = "body"; }} onChange={(e) => setBody(e.target.value)} />
-            </div>
-
-            <div>
-                <div className="mb-1 text-sm font-medium">Variables <span className="font-normal text-muted-foreground">(click to put one where the cursor is)</span></div>
-                <div className="flex flex-wrap gap-1.5">
-                    {t.variables.map((v) => (
-                        <button key={v.name} type="button" onClick={() => insert(v.name)} title={`${v.description}. For example: ${v.sample}`} className="rounded-full border px-2.5 py-0.5 font-mono text-xs hover:bg-muted">
-                            {`{{${v.name}}}`}
-                        </button>
-                    ))}
-                </div>
-                {t.required.length > 0 ? <p className="mt-1 text-xs text-muted-foreground">Must include {t.required.map((r) => `{{${r}}}`).join(", ")}.</p> : null}
-            </div>
-
-            <div className="rounded-lg border bg-muted/20 p-3">
-                <div className="mb-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Preview with sample values</div>
-                {problem ? (
-                    <p role="alert" className="text-sm text-destructive">{problem}</p>
-                ) : preview ? (
-                    <div className="grid gap-2 text-sm">
-                        <div><span className="text-muted-foreground">Subject: </span><b>{preview.subject}</b></div>
-                        <pre className="whitespace-pre-wrap break-words font-sans">{preview.body}</pre>
-                    </div>
-                ) : <p className="text-sm text-muted-foreground">Loading…</p>}
-            </div>
-
-            <div className="flex flex-wrap items-end gap-2">
-                <div className="grid gap-1">
-                    <Label htmlFor="et-to">Send a test to</Label>
-                    <Input id="et-to" type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="you@example.com" className="w-64" />
-                </div>
-                <Button variant="outline" onClick={() => void sendTest()} disabled={busy || !to.trim() || !!problem}>Send test</Button>
-                <div className="ml-auto flex gap-2">
-                    {t.customized || changed ? <Button variant="outline" onClick={() => void reset()} disabled={busy}>Use built-in wording</Button> : null}
-                    <Button onClick={() => void save()} disabled={busy || !changed || !!problem}>{busy ? "Working…" : "Save"}</Button>
-                </div>
-            </div>
-            {testResult ? <p role="status" className={`text-sm ${testResult.ok ? "text-green-600" : "text-destructive"}`}>{testResult.message}</p> : null}
-        </div>
     );
 }

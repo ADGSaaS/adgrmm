@@ -1,3 +1,4 @@
+import { TemplatesModule } from "../templates/templates.module";
 import { Module } from "@nestjs/common";
 import { AccessModule } from "../access/access.module";
 import { SmtpModule } from "../smtp/smtp.module";
@@ -12,7 +13,7 @@ import { SlaService } from "./sla.service";
 
 /** SLAs, queues and routing rules. Imports nothing from the tickets module, so tickets, the portal and the mailbox can all use it. */
 @Module({
-    imports: [StorageModule, WebhooksModule, SmtpModule, AccessModule],
+    imports: [TemplatesModule, StorageModule, WebhooksModule, SmtpModule, AccessModule],
     controllers: [SlaController, QueuesController, RoutingController],
     providers: [PerformanceService, SlaService, QueuesService, RoutingService, ServiceDeskService],
     exports: [PerformanceService, ServiceDeskService, SlaService, QueuesService, RoutingService],
