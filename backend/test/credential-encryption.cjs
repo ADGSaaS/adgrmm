@@ -94,6 +94,8 @@ const PLAIN = {
     channelSmtp: "channel-smtp-plain!",
     channelImap: "channel-imap-plain!",
     leaked: "-----BEGIN KEY-----leaked-in-config",
+    mailboxSecret: "mailbox-client-plain-Secret!",
+    mailboxToken: "mailbox-refresh-plain-Token!",
 };
 
 function oldDatabase() {
@@ -116,6 +118,7 @@ function oldDatabase() {
         }]),
         dkim_settings: new FakeTable("id", [{ id: 1, domain: "test", selector: "s1", private_key: PLAIN.dkim, updated_at: updated }]),
         dkim_keys: new FakeTable("id", [{ id: "k1", private_key: PLAIN.dkimKeys }]),
+        support_mailbox: new FakeTable("organization_id", [{ organization_id: "org", client_secret: PLAIN.mailboxSecret, refresh_token: PLAIN.mailboxToken }]),
         email_channels: new FakeTable("id", [{
             id: "c1",
             smtp_settings: { host: "h", password: PLAIN.channelSmtp, port: 25 },
@@ -228,8 +231,8 @@ const silentAudit = (fn) => async (...args) => {
             const stampBefore = db.email_settings.rows[0].updated_at;
             const counts = await svc.startup.encryptExisting();
             assert.deepEqual(counts.failedTables, []);
-            // 3 email + 1 dkim_settings + 1 dkim_keys + 2 channel + nextcloud + gdrive + the config leak
-            assert.equal(counts.encrypted, 10);
+            // 3 email + 1 dkim_settings + 1 dkim_keys + 2 channel + nextcloud + gdrive + the config leak + 2 support mailbox (client secret, saved sign-in)
+            assert.equal(counts.encrypted, 12);
 
             const text = dump(db);
             for (const [name, plain] of Object.entries(PLAIN)) {
@@ -250,7 +253,7 @@ const silentAudit = (fn) => async (...args) => {
             const before = dump(db);
             const counts = await svc.startup.encryptExisting();
             assert.equal(counts.encrypted, 0);
-            assert.equal(counts.alreadyEncrypted, 10);
+            assert.equal(counts.alreadyEncrypted, 12);
             assert.equal(counts.undecryptable, 0);
             assert.equal(dump(db), before);
         });

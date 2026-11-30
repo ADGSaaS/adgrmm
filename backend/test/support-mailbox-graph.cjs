@@ -112,7 +112,7 @@ const headersOf = (raw) => {
     const sentSmtp = [];
     const smtpSettings = { imap_host: "", imap_username: "", imap_password: null, smtp_from_address: "" };
     const smtpRepo = { getAllRaw: async () => ({ tickets: { ...smtpSettings, imap_port: 993, imap_use_ssl: true } }) };
-    const smtp = { sendPlain: async (purpose, to, subject, text, thread) => { sentSmtp.push({ purpose, to, subject, text, thread }); return { ok: true, result: "Sent" }; } };
+    const smtp = { sendPlain: async (purpose, to, subject, text, html, thread) => { sentSmtp.push({ purpose, to, subject, text, html, thread }); return { ok: true, result: "Sent" }; } };
     const svc = new SupportMailboxService(prisma, smtpRepo, smtp, { emitTicket: async () => {} });
     graphLib.graphRuntime.sleep = async (ms2) => { sleeps.push(ms2); };
     const sleeps = [];
@@ -442,7 +442,7 @@ const headersOf = (raw) => {
             const real = new SmtpService(repo, { get: async () => null });
             let opts;
             real.nodemailerTransport = () => ({ sendMail: async (o) => { opts = o; } });
-            const r = await real.sendPlain("tickets", "pat@c.test", "Re: x [#1]", "hi", { messageId: "n2@msp.test", inReplyTo: "n1@c.test", references: ["n0@c.test", "n1@c.test"], cc: ["a@c.test"] });
+            const r = await real.sendPlain("tickets", "pat@c.test", "Re: x [#1]", "hi", undefined, { messageId: "n2@msp.test", inReplyTo: "n1@c.test", references: ["n0@c.test", "n1@c.test"], cc: ["a@c.test"] });
             assert.equal(r.ok, true);
             assert.equal(r.messageId, "n2@msp.test");
             assert.equal(opts.messageId, "<n2@msp.test>");

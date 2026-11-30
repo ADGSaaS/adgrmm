@@ -591,8 +591,10 @@ async function main() {
         const jobsBefore = Number((await q(`SELECT count(*)::int AS n FROM jobs`)).rows[0].n);
         for (const body of [draft({ deviceId: devA.id }), draft({ deviceId: devA.id, isTestDevice: true }), draft({ deviceId: devA.id, agentId: testA.agentId, signature: "x", jobId: uuid(), type: "RUN_SCRIPT" }), draft({ deviceId: devA2.id })]) {
             const r = await testRun(tester, body);
-            assert.equal(r.status, 403, JSON.stringify(body) + " -> " + r.status);
-            assert.match((await r.json()).message, /not flagged as a test device/);
+            // Extra fields (signature, jobId, isTestDevice...) are ignored in development and rejected with 400 in production (forbidNonWhitelisted): either way the call is refused.
+            const extra = Object.keys(body).some((k) => !["deviceId", "name", "language", "platform", "script", "timeoutSec", "parameters", "interpreter"].includes(k));
+            assert.ok(r.status === 403 || (extra && r.status === 400), JSON.stringify(body) + " -> " + r.status);
+            if (r.status === 403) assert.match((await r.json()).message, /not flagged as a test device/);
         }
         assert.equal(Number((await q(`SELECT count(*)::int AS n FROM jobs`)).rows[0].n), jobsBefore, "nothing was queued");
         assert.equal((await testRun(tester, draft({ deviceId: uuid() }))).status, 404);
