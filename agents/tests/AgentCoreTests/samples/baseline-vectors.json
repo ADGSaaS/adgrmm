@@ -1,0 +1,39 @@
+{
+  "note": "Shared by the backend (backend/test/security-profiles-units.cjs) and the agent (BaselineTests.cs): one verdict, whoever judges.",
+  "meets": [
+    { "expect": { "op": "eq", "value": 1 }, "actual": "1", "meets": true },
+    { "expect": { "op": "eq", "value": 1 }, "actual": "2", "meets": false },
+    { "expect": { "op": "eq", "value": "Block" }, "actual": "block", "meets": true },
+    { "expect": { "op": "eq", "value": true }, "actual": "True", "meets": true },
+    { "expect": { "op": "eq", "value": true }, "actual": "1", "meets": false },
+    { "expect": { "op": "ne", "value": 0 }, "actual": "1", "meets": true },
+    { "expect": { "op": "ne", "value": 0 }, "actual": "0", "meets": false },
+    { "expect": { "op": "in", "value": [1, 2] }, "actual": "2", "meets": true },
+    { "expect": { "op": "in", "value": [1, 2] }, "actual": "3", "meets": false },
+    { "expect": { "op": "in", "value": ["Success", "Success and Failure"] }, "actual": "success and failure", "meets": true },
+    { "expect": { "op": "notin", "value": ["a", "b"] }, "actual": "A", "meets": false },
+    { "expect": { "op": "notin", "value": ["a", "b"] }, "actual": "c", "meets": true },
+    { "expect": { "op": "range", "min": 1, "max": 5 }, "actual": "0", "meets": false },
+    { "expect": { "op": "range", "min": 1, "max": 5 }, "actual": "1", "meets": true },
+    { "expect": { "op": "range", "min": 1, "max": 5 }, "actual": "5", "meets": true },
+    { "expect": { "op": "range", "min": 1, "max": 5 }, "actual": "6", "meets": false },
+    { "expect": { "op": "range", "min": 1, "max": 5 }, "actual": "abc", "meets": false },
+    { "expect": { "op": "range", "min": 14 }, "actual": "14", "meets": true },
+    { "expect": { "op": "range", "min": 14 }, "actual": "13", "meets": false },
+    { "expect": { "op": "range", "max": 3 }, "actual": "3", "meets": true },
+    { "expect": { "op": "range", "max": 3 }, "actual": "4", "meets": false },
+    { "expect": { "op": "contains", "value": "fail" }, "actual": "Success and Failure", "meets": true },
+    { "expect": { "op": "contains", "value": "xyz" }, "actual": "Success", "meets": false },
+    { "expect": { "op": "matches", "value": "^Protection\\s+On$" }, "actual": "protection  on", "meets": true },
+    { "expect": { "op": "matches", "value": "^x" }, "actual": "abc", "meets": false }
+  ],
+  "outcomes": [
+    { "check": { "expect": { "op": "eq", "value": 1 } }, "obs": { "s": "ok", "v": "1" }, "result": "pass" },
+    { "check": { "expect": { "op": "eq", "value": 1 } }, "obs": { "s": "ok", "v": "0" }, "result": "fail" },
+    { "check": { "expect": { "op": "eq", "value": 1 } }, "obs": { "s": "absent" }, "result": "fail" },
+    { "check": { "expect": { "op": "eq", "value": 1 }, "absentIs": "pass" }, "obs": { "s": "absent" }, "result": "pass" },
+    { "check": { "expect": { "op": "eq", "value": 1 }, "absentIs": "not_applicable" }, "obs": { "s": "absent" }, "result": "not_applicable" },
+    { "check": { "expect": { "op": "eq", "value": 1 } }, "obs": { "s": "error", "d": "denied" }, "result": "unknown" },
+    { "check": { "expect": { "op": "eq", "value": 1 } }, "obs": { "s": "ok" }, "result": "unknown" }
+  ]
+}

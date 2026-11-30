@@ -61,6 +61,15 @@ check("evaluateCheck: pass and fail carry the value read", () => {
     const f = core.evaluateCheck(chk(), ok(0)); assert.equal(f.result, "fail"); assert.match(f.detail, /expected equal to 1/);
 });
 
+// ---- the vectors shared with the agent (agents/tests/AgentCoreTests/BaselineTests.cs) ---------------------------
+const vectors = JSON.parse(require("node:fs").readFileSync(path.join(__dirname, "..", "..", "agents", "tests", "AgentCoreTests", "samples", "baseline-vectors.json"), "utf8"));
+check(`all ${vectors.meets.length} shared judging vectors agree with the agent`, () => {
+    for (const v of vectors.meets) assert.equal(core.meets(v.expect, v.actual), v.meets, JSON.stringify(v));
+});
+check(`all ${vectors.outcomes.length} shared outcome vectors agree with the agent`, () => {
+    for (const v of vectors.outcomes) assert.equal(core.evaluateCheck({ id: "t", ...v.check }, v.obs.s === "ok" && v.obs.v === undefined ? { s: "ok", v: null } : v.obs).result, v.result, JSON.stringify(v));
+});
+
 // ---- scoring ---------------------------------------------------------------------------------------------------
 check("score is the weighted share of passed among pass+fail; unknown and n/a are left out", () => {
     const checks = [chk({ id: "a", severity: "critical" }), chk({ id: "b", severity: "low" }), chk({ id: "c", severity: "high" }), chk({ id: "d" }), chk({ id: "e", absentIs: "not_applicable" })];

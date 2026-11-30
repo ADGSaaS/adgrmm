@@ -227,6 +227,7 @@ await SoftwareTests.Run(Check);
 await LinuxPatchTests.Run(Check);
 await UpdatesTests.Run(Check);
 await PerfTests.Run(Check);
+await BaselineTests.Run(Check);
 
 // ── The real Linux package format, when one is given ───────────────────────
 var linuxPackage = Environment.GetEnvironmentVariable("ADG_LINUX_PACKAGE");
