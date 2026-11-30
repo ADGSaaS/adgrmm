@@ -8,11 +8,13 @@ import { DeviceSecurityController, SecurityFleetController } from "./security.co
 import { SecurityService } from "./security.service";
 import { SecurityAutomationService } from "./security-automation.service";
 import { SecurityFleetService } from "./security-fleet.service";
+import { SecurityProfileService } from "./profiles/profile.service";
+import { DeviceSecurityProfileController, SecurityProfileAssignmentsController, SecurityProfilesController } from "./profiles/profile.controller";
 
 @Module({
     imports: [StorageModule, AccessModule, PoliciesModule, forwardRef(() => JobsModule)],
-    controllers: [DeviceSecurityController, SecurityFleetController],
-    providers: [SecurityService, SecurityAutomationService, SecurityFleetService],
+    controllers: [DeviceSecurityController, SecurityFleetController, SecurityProfilesController, SecurityProfileAssignmentsController, DeviceSecurityProfileController],
+    providers: [SecurityService, SecurityAutomationService, SecurityFleetService, SecurityProfileService],
     exports: [SecurityService, SecurityAutomationService, SecurityFleetService],
 })
 export class SecurityModule { }
