@@ -1,4 +1,5 @@
 // backend/src/agents/agents.service.ts
+import { cleanRegId, cleanUninstallInfo } from "../software-library/registry-uninstall.core";
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
@@ -46,6 +47,8 @@ type SoftwareItem = {
     scope?: "machine" | "user" | null;
     user?: string | null;
     installedBy?: string | null;
+    regId?: string | null;
+    uninstall?: Record<string, unknown> | null;
 };
 
 @Injectable()
@@ -179,6 +182,8 @@ export class AgentsService {
                 scope: it.scope === "user" ? "user" : "machine",
                 user: dbText(it.user, 256),
                 installedBy: dbText(it.installedBy, 256),
+                regId: cleanRegId(it.regId),
+                uninstall: cleanUninstallInfo(it.uninstall),
             }))
             .filter((it) => !!it.name);
 
@@ -204,6 +209,8 @@ export class AgentsService {
                     scope: it.scope,
                     installed_user: it.scope === "user" ? it.user : null,
                     installed_by: it.installedBy,
+                    reg_id: it.regId,
+                    uninstall_info: it.regId && it.uninstall ? (it.uninstall as any) : undefined,
                 })),
             }),
         ]);

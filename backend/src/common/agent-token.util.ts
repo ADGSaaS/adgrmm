@@ -29,6 +29,22 @@ export function getAgentFromRequest(req: any): AgentAuthContext {
   return (req as any).agent as AgentAuthContext;
 }
 
+/**
+ * Presence: a device is online when its agent was heard from recently. Any authenticated call from the agent (task polling,
+ * check results, software reports) proves it is alive, not only the heartbeat, so a stalled heartbeat loop alone does not make a
+ * working agent look offline. Written at most once per interval per agent.
+ */
+export const PRESENCE_TOUCH_EVERY_MS = 30_000;
+const lastTouch = new Map<string, number>();
+
+export function shouldTouchPresence(agentId: string, now: number, lastMap: Map<string, number> = lastTouch): boolean {
+  const last = lastMap.get(agentId) ?? 0;
+  if (now - last < PRESENCE_TOUCH_EVERY_MS) return false;
+  lastMap.set(agentId, now);
+  if (lastMap.size > 20_000) for (const k of lastMap.keys()) { lastMap.delete(k); if (lastMap.size < 10_000) break; }
+  return true;
+}
+
 @Injectable()
 export class AgentTokenGuard implements CanActivate {
   constructor(private readonly prisma: PrismaService) {}
@@ -53,6 +69,13 @@ export class AgentTokenGuard implements CanActivate {
 
     if (!row) {
       throw new UnauthorizedException("Invalid or unknown agent token");
+    }
+
+    // The ping route records its own check-in (with the facts); every other agent route just proves the agent is alive.
+    const path = String((req as any).originalUrl ?? (req as any).url ?? "");
+    if (!/\/ping(\?|$)/.test(path) && shouldTouchPresence(row.id, Date.now())) {
+      const now = new Date();
+      try { Promise.resolve(this.prisma.agents.updateMany({ where: { id: row.id }, data: { last_check_in_at: now } })).catch(() => { /* presence is best effort */ }); } catch { /* best effort */ }
     }
 
     (req as any).agent = {

@@ -547,7 +547,7 @@ export class SoftwareLibraryService {
                     site: String(r.site ?? ""),
                     action: p.action === "uninstall" ? ("uninstall" as const) : p.action === "upgrade" ? ("upgrade" as const) : ("install" as const),
                     name: String(p.name ?? "Software"),
-                    method: p.method === "direct" ? ("direct" as const) : p.method === "winget" ? ("winget" as const) : ("chocolatey" as const),
+                    method: p.method === "direct" ? ("direct" as const) : p.method === "winget" ? ("winget" as const) : p.method === "registry" ? ("registry" as const) : ("chocolatey" as const),
                     runAs: typeof p.runAs?.user === "string" ? (p.runAs.user as string) : null,
                     status,
                     // Waiting a long time means the device has not answered; running a very long time means it is stuck.

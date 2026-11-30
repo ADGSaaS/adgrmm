@@ -1,4 +1,5 @@
 // backend/src/devices/devices.service.ts
+import { cleanUninstallInfo } from "../software-library/registry-uninstall.core";
 import { AssetsService } from "../assets/assets.service";
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -597,6 +598,8 @@ export class DevicesService {
       scope: "machine" | "user";
       user: string | null;
       installedBy: string | null;
+      regId: string | null;
+      uninstall: ReturnType<typeof cleanUninstallInfo>;
     }>
   > {
     const agentId = await this.resolveAgentRowId(String(id ?? "").trim());
@@ -612,7 +615,9 @@ export class DevicesService {
         s.install_date        AS install_date,
         s.scope               AS scope,
         s.installed_user      AS installed_user,
-        s.installed_by        AS installed_by
+        s.installed_by        AS installed_by,
+        s.reg_id              AS reg_id,
+        s.uninstall_info      AS uninstall_info
       FROM public.agent_software s
       WHERE s.agent_id = ${agentId}::uuid
       ORDER BY lower(s.name) ASC, COALESCE(s.version,'') ASC
@@ -627,6 +632,8 @@ export class DevicesService {
       scope: r.scope === "user" ? "user" : "machine",
       user: r.installed_user ?? null,
       installedBy: r.installed_by ?? null,
+      regId: r.reg_id ?? null,
+      uninstall: r.reg_id ? cleanUninstallInfo(r.uninstall_info) : null,
     }));
   }
 
