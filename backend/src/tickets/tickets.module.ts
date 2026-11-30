@@ -25,7 +25,6 @@ import { TicketViewsService } from "./ticket-views.service";
 import { PeopleController } from "./people.controller";
 import { PeopleService } from "./people.service";
 import { SmtpModule } from "../smtp/smtp.module";
-import { TemplatesModule } from "../templates/templates.module";
 
 @Module({
   imports: [TemplatesModule, AuthModule, StorageModule, SupportMailboxModule, CustomersModule, WebhooksModule, AccessModule, ServiceDeskModule, SmtpModule],
