@@ -16,6 +16,7 @@ import FiltersRail from "@/components/filters-rail";
 import DeviceTable from "@/components/device-table";
 import { CustomersOverview } from "@/components/customers/customers-overview";
 import { CustomerSitesView } from "@/components/customers/customer-sites-view";
+import { CustomerPeoplePanel } from "@/components/customers/customer-people-panel";
 import { PortalAccessDialog } from "@/components/customers/portal-access-dialog";
 
 import PermGate from "@/components/perm-gate";
@@ -1420,6 +1421,7 @@ export default function CustomersPage() {
                     {Array.from(new Set(selection.map((s) => s.org))).map((org) => (
                         <div key={org} className="space-y-3">
                             {selection.length > 1 ? <h2 className="text-lg font-semibold">{org}</h2> : null}
+                            <CustomerPeoplePanel org={org} />
                             <CustomerSitesView org={org} filtered={filtered} onSummary={setSitesSummary} />
                         </div>
                     ))}

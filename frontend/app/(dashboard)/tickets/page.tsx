@@ -513,7 +513,7 @@ export default function TicketsPage() {
               </div>
             ) : (
               <div>
-                <Button type="button" variant="outline" size="sm" disabled={!ntClient} title={ntClient ? undefined : "Choose the customer first"} onClick={() => setNtPickContact(true)}>Choose a contact</Button>
+                <Button type="button" variant="outline" size="sm" disabled={!ntClient} title={ntClient ? undefined : "Choose the customer first"} onClick={() => setNtPickContact(true)}>Choose a person (search by name or email)</Button>
                 {!ntClient ? <span className="ml-2 text-xs text-muted-foreground">Choose the customer first.</span> : <span className="ml-2 text-xs text-muted-foreground">Replies by email go to them.</span>}
               </div>
             )}
