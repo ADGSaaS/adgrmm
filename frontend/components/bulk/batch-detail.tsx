@@ -2,6 +2,7 @@
 
 // How every device in one bulk batch is going: what the server decided for it (queued, done, skipped, failed, and why),
 // and, for devices that were given a job or task, how that is going now. Refreshes itself until nothing is waiting or running.
+import EnlargeButton from "@/components/output/enlarge-button";
 import * as React from "react";
 import Link from "next/link";
 import { fetchBatch, fetchBatchOutput, type BatchDetailData } from "@/lib/bulk-api";
@@ -36,10 +37,13 @@ function Output({ batchId, itemId }: { batchId: string; itemId: string }) {
     if (!out) return <p className="text-xs text-muted-foreground">Loading…</p>;
     const text = [out.stdout, out.stderr ? `[errors]\n${out.stderr}` : ""].filter(Boolean).join("\n");
     return (
+        <div className="space-y-1">
+            <EnlargeButton source={{ src: "batch", batch: batchId, item: itemId }} />
         <pre className="max-h-56 overflow-auto whitespace-pre-wrap rounded border bg-muted/30 p-2 font-mono text-xs" data-testid="batch-output">
             {text || "(no output)"}
             {out.exitCode != null && out.exitCode !== 0 ? `\n[exit code ${out.exitCode}]` : ""}
         </pre>
+        </div>
     );
 }
 

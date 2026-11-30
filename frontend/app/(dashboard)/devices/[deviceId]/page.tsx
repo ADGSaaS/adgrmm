@@ -46,6 +46,7 @@ import RegistryTab from "@/components/registry-tab";
 import SecurityTab from "@/components/security/security-tab";
 import DeviceNetworkTab from "@/components/network/device-network-tab";
 import { DeviceUpdateRing, UpdateRingBadge } from "@/components/update-ring";
+import TestDeviceToggle from "@/components/test-device-toggle";
 import { deviceFamily } from "@/lib/device-os";
 import { useDevice } from "@/lib/use-device";
 import { DeviceTicketsCard } from "@/components/tickets/device-tickets-card";
@@ -254,6 +255,7 @@ export default function DeviceDetailPage() {
             facts: (apiDevice as any)?.facts ?? null,
             updateRing: apiDevice.updateRing === "pilot" ? "pilot" : "stable",
             updateRingOwn: apiDevice.updateRingOwn ?? null,
+            isTestDevice: (apiDevice as any).isTestDevice === true,
         };
 
         return merged as unknown as UiDevice;
@@ -693,6 +695,11 @@ export default function DeviceDetailPage() {
                                                             onChanged={refresh}
                                                         />
                                                     </span>
+                                                </div>
+
+                                                <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1" data-testid="test-device-row">
+                                                    <span>Test device</span>
+                                                    <TestDeviceToggle deviceId={String((device as any).id)} value={(device as any).isTestDevice === true} onChanged={refresh} />
                                                 </div>
 
                                                 <Separator className="my-3" />

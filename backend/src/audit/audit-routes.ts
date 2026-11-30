@@ -196,6 +196,13 @@ const RULES: Record<string, AuditRule> = {
     "POST /api/bulk/devices/run-script": { action: "device.bulk.run-script", category: "device", skip: true },
     "POST /api/scripts/categories": { action: "script.category.create", category: "automation", targetType: "script_category", labelBody: "name", fields: ["name"] },
     "DELETE /api/scripts/categories/:id": { action: "script.category.delete", category: "automation", targetType: "script_category", targetParam: "id" },
+    // These record their own, fuller events (the draft's fingerprint, the key id, one row per device); script text never reaches the audit table.
+    "POST /api/scripts/test-run": { action: "script.test_run", category: "script", skip: true },
+    "POST /api/scripts/test-devices": { action: "device.test_device", category: "device", skip: true },
+    "POST /api/users/me/api-keys": { action: "api_key.create", category: "api", skip: true },
+    "POST /api/users/me/api-keys/:id/rotate": { action: "api_key.rotate", category: "api", skip: true },
+    "POST /api/users/me/api-keys/:id/revoke": { action: "api_key.revoke", category: "api", skip: true },
+    "POST /api/admin/api-keys/:id/revoke": { action: "api_key.revoke", category: "api", skip: true },
     "POST /api/scripts/:id/reset": { action: "script.reset-builtin", category: "automation", targetType: "script", targetParam: "id" },
     "POST /api/bulk/devices/run-saved-script": { action: "device.bulk.run-saved-script", category: "device", skip: true },
     "POST /api/bulk/devices/recover-agent": { action: "device.bulk.recover-agent", category: "device", skip: true },

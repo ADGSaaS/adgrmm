@@ -23,6 +23,7 @@ import ScriptCategoryTiles from "@/components/automation/script-categories";
 import { CATEGORY_RIGHT, UNCATEGORIZED, platformOfScript, type Script, type ScriptCategories, type ScriptParameter } from "@/components/automation/script-types";
 import { useMe } from "@/lib/use-me";
 import { hasPerm } from "@/lib/permissions";
+import EnlargeButton from "@/components/output/enlarge-button";
 import FailuresPanel from "@/components/automation/failures-panel";
 import BulkBatchesPanel from "@/components/bulk/bulk-batches-panel";
 
@@ -47,6 +48,8 @@ type HistoryItem = {
     jobId: string;
     scriptName: string;
     scheduled: boolean;
+    kind?: "manual" | "scheduled" | "api" | "test";
+    draftHash?: string | null;
     device: { id: string; name: string };
     status: string;
     createdAt: string;
@@ -418,7 +421,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
                 <span className="min-w-0 flex-1 basis-48">
                     <span className="block truncate text-sm font-medium">{item.scriptName}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                        {item.device.name} · {when(item.createdAt)}{item.scheduled ? " · scheduled" : ""}
+                        {item.device.name} · {when(item.createdAt)}{item.scheduled ? " · scheduled" : ""}{item.kind === "test" ? " · test run" : item.kind === "api" ? " · API" : ""}
                     </span>
                 </span>
                 <span className={cn("rounded px-1.5 py-0.5 text-xs capitalize", STATUS_STYLES[item.status] ?? "bg-muted text-muted-foreground")}>{item.status}</span>
@@ -429,6 +432,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
                         {item.exitCode !== null ? <span>Exit code {item.exitCode}</span> : null}
                         <span>Finished: {when(item.finishedAt)}</span>
                         <Link href={`/devices/${encodeURIComponent(item.device.id)}`} className="underline underline-offset-2">Open {item.device.name}</Link>
+                        <EnlargeButton source={{ src: "run", id: item.id }} className="ml-auto h-7 gap-1 text-xs" />
                     </div>
                     {item.stdout ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs">{item.stdout}</pre> : null}
                     {item.stderr ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs text-red-600 dark:text-red-400">{item.stderr}</pre> : null}

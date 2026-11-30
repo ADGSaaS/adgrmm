@@ -32,6 +32,7 @@ declare module "class-validator" {
     export function IsArray(options?: ValidationOptions): PropertyDecorator;
     export function ArrayNotEmpty(options?: ValidationOptions): PropertyDecorator;
     export function ArrayMinSize(min: number, options?: ValidationOptions): PropertyDecorator;
+    export function ArrayMaxSize(max: number, options?: ValidationOptions): PropertyDecorator;
     export function ArrayUnique(options?: ValidationOptions): PropertyDecorator;
 
     export function IsISO8601(options?: ValidationOptions): PropertyDecorator;
@@ -91,6 +92,10 @@ declare module "@nestjs/swagger" {
     export function ApiProperty(options?: any): PropertyDecorator;
     export function ApiPropertyOptional(options?: any): PropertyDecorator;
     export function ApiBearerAuth(...args: any[]): ClassDecorator;
+    export function ApiSecurity(...args: any[]): ClassDecorator;
+    export function ApiOperation(options?: any): MethodDecorator;
+    export function ApiResponse(options?: any): MethodDecorator;
+    export function ApiHeader(options?: any): MethodDecorator & ClassDecorator;
 }
 
 /* --------------------------- @nestjs/core -------------------------- */

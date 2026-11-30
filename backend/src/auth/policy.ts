@@ -284,7 +284,19 @@ export const PERMISSION_GROUPS = [
         items: [
             { key: "automation.run", label: "Run automation jobs" },
             { key: "automation.read", label: "View automation job status/logs" },
+            { key: "scripts.test", label: "Test scripts on test devices", description: "Run the unsaved script in the editor on a device that is flagged as a test device. Nothing is saved, and non-test devices can never be targeted." },
+            { key: "scripts.test.manage", label: "Flag test devices", description: "Mark devices as test devices (or take the mark off). Only flagged devices can be the target of a test run from the script editor." },
             { key: "automation.categories.manage", label: "Create and delete script categories", description: "Make new categories in the scripts manager and remove empty ones. Anyone who can write scripts can put a script in an existing category; only this right makes new categories." },
+        ] as const,
+    },
+
+    // ── API keys
+    {
+        key: "apikeys",
+        label: "API keys",
+        items: [
+            { key: "apikeys.own", label: "Create and manage own API keys", description: "Make API keys for /api/v1 that act as you, with a subset of your rights. A key never holds more than its owner." },
+            { key: "apikeys.admin", label: "View and revoke every API key", description: "See all API keys (never the secrets) and revoke any of them." },
         ] as const,
     },
 

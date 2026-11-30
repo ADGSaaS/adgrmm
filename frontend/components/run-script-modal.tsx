@@ -26,6 +26,7 @@ import { ScriptSnippetsDialog, insertAtCursor } from "@/components/script-snippe
 import { deviceFamily, type DeviceFamily } from "@/lib/device-os";
 import { namesText, runBulk } from "@/lib/bulk-api";
 import BatchDetail from "@/components/bulk/batch-detail";
+import EnlargeButton from "@/components/output/enlarge-button";
 
 
 type Props = {
@@ -229,12 +230,15 @@ export default function RunScriptModal({
                             {batchId ? <BatchDetail batchId={batchId} /> : <p className="text-xs text-muted-foreground">Each device&apos;s result appears here after you run it.</p>}
                         </>
                     ) : (
+                    <>
+                    {jobId ? <div className="flex justify-end"><EnlargeButton source={{ src: "job", id: jobId }} /></div> : null}
                     <div className="border rounded p-2 bg-muted/30 h-48 overflow-auto font-mono text-xs whitespace-pre-wrap">
                         {[log, error ? `Error: ${error}` : ""].filter(Boolean).join("\n\n") ||
                             (status === "queued"
                                 ? "Waiting for the device to pick this up. If it is offline, the script runs when it reconnects within the next hour."
                                 : "Output will appear here…")}
                     </div>
+                    </>
                     )}
                 </div>
             </DialogContent>

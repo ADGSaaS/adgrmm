@@ -48,6 +48,9 @@ export type Device = {
   updateRing?: "pilot" | "stable";
   /** The ring set on the device itself; null means it follows its customer's default. */
   updateRingOwn?: "pilot" | "stable" | null;
+
+  /** A device the script editor's "Test on device" may run an unsaved script on. */
+  isTestDevice?: boolean;
 };
 
 function decodeCursor(cur?: string | null) {
@@ -93,6 +96,8 @@ function toDevice(r: any): Device {
 
     updateRing: r.update_ring === "pilot" ? "pilot" : "stable",
     updateRingOwn: r.update_ring_own === "pilot" || r.update_ring_own === "stable" ? r.update_ring_own : null,
+
+    isTestDevice: r.is_test_device === true,
   };
 }
 
@@ -138,7 +143,8 @@ const AGENT_ROW_COLUMNS = Prisma.sql`
   a.facts AS facts,
 
   COALESCE(d.update_ring, c.default_update_ring, 'stable') AS update_ring,
-  d.update_ring AS update_ring_own
+  d.update_ring AS update_ring_own,
+  COALESCE(d.is_test_device, false) AS is_test_device
   FROM public.agents a
   LEFT JOIN public.devices d ON d.id = a.device_id
   LEFT JOIN public.sites   s ON s.id = d.site_id
@@ -171,7 +177,8 @@ const DEVICE_ROW_COLUMNS = Prisma.sql`
   NULL::jsonb           AS facts,
 
   COALESCE(d.update_ring, c.default_update_ring, 'stable') AS update_ring,
-  d.update_ring         AS update_ring_own
+  d.update_ring         AS update_ring_own,
+  d.is_test_device      AS is_test_device
   FROM public.devices d
   LEFT JOIN public.sites   s ON s.id = d.site_id
   LEFT JOIN public.clients c ON c.id = s.client_id
@@ -181,7 +188,7 @@ const DEVICE_ROW_COLUMNS = Prisma.sql`
 
 const OUTPUT_COLUMNS = Prisma.sql`
   id, device_id, hostname, os, arch, last_seen, status, client_id, site_id,
-  client, site, deletion_status, "user", version, primary_ip, agent_uuid, facts, update_ring, update_ring_own
+  client, site, deletion_status, "user", version, primary_ip, agent_uuid, facts, update_ring, update_ring_own, is_test_device
 `;
 
 /** The name the screens give a device that has no customer or no site (an em dash). */
