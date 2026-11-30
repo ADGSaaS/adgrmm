@@ -286,6 +286,16 @@ export type DeviceSoftware = {
   /** For a user-scope program, the account that owns the install. */
   user?: string | null;
   installedBy?: string | null;
+  /** Windows: the stable id of the program's own uninstall entry on the device. A removal names its target by this. */
+  regId?: string | null;
+  /** Windows: facts about how the program could be removed. */
+  uninstall?: {
+    silent: "msi" | "quiet" | "known" | "none" | "refused";
+    hasUninstallString: boolean;
+    msi: boolean;
+    refused: string | null;
+    security: boolean;
+  } | null;
 };
 
 export async function fetchDeviceSoftware(deviceId: string): Promise<{ items: DeviceSoftware[] }> {

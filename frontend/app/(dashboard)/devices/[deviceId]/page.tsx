@@ -1,6 +1,7 @@
 // app/(dashboard)/devices/[deviceId]/page.tsx
 "use client";
 
+import { DeviceAgentHealth } from "@/components/device-agent-health";
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams, usePathname } from "next/navigation";
@@ -682,6 +683,8 @@ export default function DeviceDetailPage() {
                                                     <span>Last Response</span>
                                                     <span className="min-w-0 break-words text-right text-foreground">{lastSeenStr}</span>
                                                 </div>
+
+                                                <DeviceAgentHealth facts={facts} />
 
                                                 <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-1" data-testid="update-ring-row">
                                                     <span className="pt-1">Update ring</span>

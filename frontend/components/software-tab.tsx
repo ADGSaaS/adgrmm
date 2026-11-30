@@ -89,6 +89,15 @@ function libraryMatch(name: string, library: LibraryItem[]): LibraryItem | null 
     return best;
 }
 
+/** How a Windows program would be removed, in a few words, for the menu and the confirmation. */
+function regMethodLabel(item: DeviceSoftware): string {
+    const u = item.uninstall;
+    if (!u) return "";
+    if (u.silent === "msi") return "Windows Installer, silent";
+    if (u.silent === "quiet") return "its own silent uninstall";
+    return "no silent method known";
+}
+
 // Matches the time limit the backend gives an uninstall job.
 const UNINSTALL_TIMEOUT_MS = 30 * 60_000;
 
@@ -104,6 +113,13 @@ export default function SoftwareTab({ push, os }: Props) {
     const [installing, setInstalling] = React.useState(false);
     const [installError, setInstallError] = React.useState<string | null>(null);
     const [libUninstall, setLibUninstall] = React.useState<{ item: DeviceSoftware; entry: LibraryItem; runAs?: string } | null>(null);
+    // Removal with the program's own registered uninstaller (Windows)
+    const [regTarget, setRegTarget] = React.useState<DeviceSoftware | null>(null);
+    const [regMode, setRegMode] = React.useState<"auto" | "custom" | "interactive">("auto");
+    const [regArgs, setRegArgs] = React.useState("");
+    const [regConfirm, setRegConfirm] = React.useState(false);
+    const [regBusy, setRegBusy] = React.useState(false);
+    const [regError, setRegError] = React.useState<string | null>(null);
 
     // Back-compat: if parent didn't pass `push` yet, fall back to hook
     const hook = useToast();
@@ -187,6 +203,35 @@ export default function SoftwareTab({ push, os }: Props) {
             setInstallError(text);
             doPush({ title: `Could not ${action} ${entry.name}`, desc: text, kind: "destructive" });
             return false;
+        }
+    };
+
+    const openRegUninstall = (item: DeviceSoftware) => {
+        setRegTarget(item);
+        // No known silent method: start on the choice that needs the person to decide, never on a silent run that cannot happen.
+        setRegMode(item.uninstall?.silent === "none" ? "custom" : "auto");
+        setRegArgs("");
+        setRegConfirm(false);
+        setRegError(null);
+    };
+
+    /** Queue a removal by the program's own uninstall entry. The device is told which entry by its id; no command travels. */
+    const runRegUninstall = async () => {
+        if (!deviceId || !regTarget?.regId) return;
+        setRegBusy(true);
+        setRegError(null);
+        try {
+            await jfetch(`/api/devices/${encodeURIComponent(deviceId)}/software/uninstall`, {
+                method: "POST",
+                body: { regId: regTarget.regId, mode: regMode, ...(regMode === "custom" ? { customArgs: regArgs.trim() } : {}), ...(regTarget.uninstall?.security ? { confirmSecurity: regConfirm } : {}) },
+            });
+            doPush({ title: "Uninstall queued", desc: `${regTarget.name} will be removed with its own uninstaller. The result, including the uninstaller's output and whether the entry is really gone, appears in the install history below.`, kind: "success" });
+            setLogTick((n) => n + 1);
+            setRegTarget(null);
+        } catch (e) {
+            setRegError(errorText(e));
+        } finally {
+            setRegBusy(false);
         }
     };
 
@@ -364,7 +409,20 @@ export default function SoftwareTab({ push, os }: Props) {
                                         </DropdownMenuItem>
                                     </>
                                 )}
-                                {(
+                                {!isLinux && item.regId && canInstall && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        {item.uninstall?.refused
+                                            ? <DropdownMenuItem disabled title={item.uninstall.refused}>Cannot be removed here: {item.uninstall.refused.slice(0, 60)}{item.uninstall.refused.length > 60 ? "…" : ""}</DropdownMenuItem>
+                                            : (
+                                                <DropdownMenuItem onSelect={() => openRegUninstall(item)}>
+                                                    <Trash2 className="mr-2 h-4 w-4" />
+                                                    Uninstall… <span className="ml-2 text-xs text-muted-foreground">{regMethodLabel(item)}</span>
+                                                </DropdownMenuItem>
+                                            )}
+                                    </>
+                                )}
+                                {(isLinux || !item.regId) && (
                                     <>
                                         <DropdownMenuSeparator />
                                         <AlertDialogTrigger asChild>
@@ -526,6 +584,55 @@ export default function SoftwareTab({ push, os }: Props) {
                             <Button type="button" variant="success" disabled={!libPick || installing}
                                 onClick={async () => { if (!libPick) return; setInstalling(true); setInstallError(null); const ok = await runLibrary(libPick, dialogMode, installFor || undefined); setInstalling(false); if (ok) setInstallOpen(false); }}>
                                 {installing ? "Queuing…" : libPick ? `${dialogMode === "install" ? "Install" : "Remove"} ${libPick.name}${installFor ? ` for ${installFor}` : ""}` : dialogMode === "install" ? "Install" : "Remove"}
+                            </Button>
+                        </div>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            <Dialog open={!!regTarget} onOpenChange={(o) => !o && !regBusy && setRegTarget(null)}>
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Uninstall “{regTarget?.name}”?</DialogTitle>
+                        <DialogDescription>
+                            This runs the removal the program itself registered with Windows (Add or remove programs), in the background on the device
+                            {regTarget?.scope === "user" && regTarget.user ? `, inside ${regTarget.user}'s own session (they must be signed in)` : ""}.
+                            Afterwards the device re-reads its registry and the result says whether the program is really gone. Some programs need a restart.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-3 text-sm">
+                        <p className="text-muted-foreground">Method: <span className="text-foreground">{regTarget ? regMethodLabel(regTarget) : ""}</span></p>
+                        <fieldset className="space-y-2">
+                            <legend className="sr-only">How to run it</legend>
+                            <label className={`flex items-start gap-2 ${regTarget?.uninstall?.silent === "none" ? "opacity-50" : ""}`}>
+                                <input type="radio" name="reg-mode" className="mt-1" checked={regMode === "auto"} disabled={regTarget?.uninstall?.silent === "none"} onChange={() => setRegMode("auto")} />
+                                <span>Silent. Uses only a method the program registered or a known one; nothing is guessed.{regTarget?.uninstall?.silent === "none" ? " None is known for this program." : ""}</span>
+                            </label>
+                            <label className="flex items-start gap-2">
+                                <input type="radio" name="reg-mode" className="mt-1" checked={regMode === "custom"} onChange={() => setRegMode("custom")} />
+                                <span>Silent with my own switches, added to the program&apos;s registered command.</span>
+                            </label>
+                            {regMode === "custom" && (
+                                <input aria-label="Switches" className="ml-6 w-[calc(100%-1.5rem)] rounded-md border bg-background px-2 py-1 font-mono text-xs" placeholder="/quiet /norestart" maxLength={200} value={regArgs} onChange={(e) => setRegArgs(e.target.value)} />
+                            )}
+                            <label className="flex items-start gap-2">
+                                <input type="radio" name="reg-mode" className="mt-1" checked={regMode === "interactive"} onChange={() => setRegMode("interactive")} />
+                                <span>Show the uninstaller to the person signed in on the device. They have to click through it; it only works while someone is signed in.</span>
+                            </label>
+                        </fieldset>
+                        {regTarget?.uninstall?.security && (
+                            <label className="flex items-start gap-2 rounded-md border border-destructive/40 p-2 text-destructive">
+                                <input type="checkbox" className="mt-1" checked={regConfirm} onChange={(e) => setRegConfirm(e.target.checked)} />
+                                <span>This looks like security software. Removing it leaves the device less protected. I mean to remove it.</span>
+                            </label>
+                        )}
+                    </div>
+                    <DialogFooter className="items-center gap-2 sm:justify-between">
+                        <p role="alert" className="min-h-5 text-sm text-destructive">{regError ?? ""}</p>
+                        <div className="flex gap-2">
+                            <Button type="button" variant="outline" disabled={regBusy} onClick={() => setRegTarget(null)}>Cancel</Button>
+                            <Button type="button" variant="destructive" disabled={regBusy || (regMode === "custom" && !regArgs.trim()) || (!!regTarget?.uninstall?.security && !regConfirm)} onClick={() => void runRegUninstall()}>
+                                {regBusy ? "Queuing…" : "Uninstall"}
                             </Button>
                         </div>
                     </DialogFooter>
