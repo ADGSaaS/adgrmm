@@ -198,6 +198,27 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
         subject: "[Low score {{score}}/5] Ticket #{{ticket_number}}: {{ticket_subject}}",
         body: ["{{requester}} rated ticket #{{ticket_number}} {{score}} out of 5.", "{{customer_line}}", "Technician: {{technician}}", "", "{{comment}}", "", "{{link_line}}"].join("\n"),
     },
+    {
+        key: "ticket.escalated",
+        label: "Ticket escalated (new assignee)",
+        description: "Sent to the technician a ticket is handed to when it is escalated to a higher level (Administration > Service desk > Escalation).",
+        purpose: "tickets",
+        required: [],
+        variables: [
+            { name: "name", description: "The new assignee's name", sample: "Sam Rivera" },
+            { name: "ticket_number", description: "The ticket number", sample: "1042" },
+            { name: "ticket_subject", description: "The ticket's subject", sample: "Printer offline in reception" },
+            { name: "customer", description: "The customer (can be empty)", sample: "Contoso Legal" },
+            { name: "from_level", description: "The level it was at", sample: "L1" },
+            { name: "to_level", description: "The level it is at now", sample: "L2" },
+            { name: "actor", description: "Who escalated it", sample: "Alex Kim" },
+            { name: "priority", description: "The priority after the escalation", sample: "high" },
+            { name: "reason_line", description: "\"Reason: \" and the reason given, or nothing", sample: "Reason: Needs a server admin." },
+            { name: "link", description: "The address of the ticket in the console", sample: "https://console.example.com/tickets/7f3a" },
+        ],
+        subject: "Escalated to {{to_level}}: ticket #{{ticket_number}} {{ticket_subject}}",
+        body: ["Hello {{name}},", "", "{{actor}} escalated ticket #{{ticket_number}} (\"{{ticket_subject}}\") from {{from_level}} to {{to_level}}, and it is now assigned to you.", "Customer: {{customer}}", "Priority: {{priority}}", "{{reason_line}}", "", "Open the ticket: {{link}}"].join("\n"),
+    },
 ];
 
 export function templateDef(key: string): EmailTemplateDef {

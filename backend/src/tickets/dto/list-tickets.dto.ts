@@ -1,4 +1,4 @@
-import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min } from "class-validator";
+import { IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min } from "class-validator";
 import { Type } from "class-transformer";
 
 export class ListTicketsQuery {
@@ -52,6 +52,58 @@ export class ListTicketsQuery {
   @IsOptional()
   @IsString()
   sla?: string;
+
+  /** Several statuses at once, separated by commas. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  statuses?: string;
+
+  /** Several priorities at once, separated by commas. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  priorities?: string;
+
+  /** Only tickets for this customer. */
+  @IsOptional()
+  @IsUUID()
+  clientId?: string;
+
+  /** Only tickets with one of these tags, separated by commas. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  tags?: string;
+
+  /** A date range, as YYYY-MM-DD or a timestamp. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  createdFrom?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  createdTo?: string;
+
+  /** Which date the range is about: created (default) or updated. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(10)
+  dateField?: string;
+
+  /** Only tickets that were escalated above the first level. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  escalated?: string;
+
+  /** Only tickets at this escalation level. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(2)
+  level?: string;
 
   /** created (default), updated, priority or sla_due (the soonest due time first). */
   @IsOptional()

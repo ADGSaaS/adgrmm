@@ -234,6 +234,8 @@ export const PERMISSION_GROUPS = [
             { key: "tickets.read", label: "View tickets" },
             { key: "tickets.write", label: "Create/update tickets" },
             { key: "tickets.time.manual", label: "Add or change time by hand", description: "Type in time worked, or change a logged entry. The ticket timer needs only the right to work tickets." },
+            { key: "tickets.escalate", label: "Escalate tickets", description: "Move a ticket up one level (L1 to L2 to L3). The levels and who they go to are set in Administration > Service desk." },
+            { key: "tickets.deescalate", label: "De-escalate tickets", description: "Move a ticket back down one level. Meant for team leads." },
             {
                 key: "tickets.canned.read",
                 label: "View canned responses (admin)",
@@ -408,6 +410,7 @@ export const rolePermissions: Record<Role, Permission[]> = {
         "tickets.read",
         "tickets.write",
         "tickets.time.manual",
+        "tickets.escalate",
         "schedule.read",
         "schedule.write",
         "kb.read",

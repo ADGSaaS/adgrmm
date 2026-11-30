@@ -1170,7 +1170,80 @@ model tickets {
 
   time_entries time_entries[]
   ticket_timers ticket_timers[]
+
+  /// How far up the ladder the ticket has been escalated (1 = L1). The names of the levels are in ticket_escalation_levels.
+  escalation_level Int @default(1) @db.SmallInt
+  /// When it was last moved to another level.
+  escalated_at DateTime? @db.Timestamptz(6)
   @@unique([organization_id, ticket_number])
+}
+
+/// A name for a set of filters on the Tickets list, kept for one person (shared ones are read only for the others).
+/// The foreign keys and the unique name per person are in the migration.
+model ticket_saved_views {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @db.Uuid
+  user_id         String   @db.Uuid
+  name            String
+  filters         Json     @default("{}")
+  shared          Boolean  @default(false)
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([organization_id, shared])
+}
+
+/// The view a person has made "my default": it is applied each time they open the Tickets list.
+model ticket_saved_view_defaults {
+  user_id    String   @id @db.Uuid
+  view_id    String   @db.Uuid
+  updated_at DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// How escalation behaves for the organization. Off until an administrator turns it on.
+model ticket_escalation_config {
+  organization_id String   @id @db.Uuid
+  enabled         Boolean  @default(false)
+  raise_priority  Boolean  @default(false)
+  require_reason  Boolean  @default(false)
+  notify          Boolean  @default(true)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// The escalation levels. No customer = the default for every customer; with a customer, that customer's own target for the level.
+/// target_kind is user, group, role or none. The foreign keys and the partial unique indexes are in the migration.
+model ticket_escalation_levels {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @db.Uuid
+  client_id       String?  @db.Uuid
+  level           Int      @db.SmallInt
+  name            String
+  target_kind     String   @default("none")
+  target_id       String?  @db.Uuid
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+}
+
+/// Every move of a ticket up or down a level.
+model ticket_escalations {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ticket_id             String   @db.Uuid
+  organization_id       String   @db.Uuid
+  direction             String
+  from_level            Int      @db.SmallInt
+  to_level              Int      @db.SmallInt
+  from_level_name       String?
+  to_level_name         String?
+  reason                String?
+  actor_user_id         String?  @db.Uuid
+  actor_name            String?
+  from_assignee_user_id String?  @db.Uuid
+  to_assignee_user_id   String?  @db.Uuid
+  from_priority         String?
+  to_priority           String?
+  created_at            DateTime @default(now()) @db.Timestamptz(6)
+
+  @@index([ticket_id, created_at(sort: Desc)], map: "ticket_escalations_ticket_idx")
 }
 
 /// A technician's stopwatch on a ticket: started and stopped on purpose, kept on the server.

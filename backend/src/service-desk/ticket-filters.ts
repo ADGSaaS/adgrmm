@@ -5,8 +5,9 @@ import { BadRequestException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
 import { ticketScopeSql } from "./queues.service";
+import { listFilterSql, type ListFilters } from "../tickets/ticket-list-filters";
 
-export type ListExtras = {
+export type ListExtras = ListFilters & {
     queueId?: string;
     assignee?: string;
     sla?: string;
@@ -65,6 +66,7 @@ export function buildExtras(q: ListExtras, who: { userId: string | null; allowed
         else if (isCanonicalUuid(q.assignee)) sql.push(Prisma.sql`t.assignee_user_id = ${q.assignee}::uuid`);
         else throw new BadRequestException("assignee must be me, unassigned or a person.");
     }
+    sql.push(...listFilterSql(q));
     if (q.sla) {
         if (!(SLA_FILTERS as readonly string[]).includes(q.sla)) throw new BadRequestException(`sla must be one of ${SLA_FILTERS.join(", ")}.`);
         sql.push(slaFilter(q.sla));
