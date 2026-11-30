@@ -238,8 +238,13 @@ public sealed class CheckRunner
         // Spread out so agents restarted together do not all report in the same instant.
         await Task.Delay(TimeSpan.FromSeconds(10 + Random.Shared.Next(50)), ct);
 
+        var lastPass = DateTimeOffset.UtcNow;
         while (!ct.IsCancellationRequested)
         {
+            // A pass that starts long after it was due means this process was suspended or blocked (not that nothing ran by design).
+            var sinceLast = DateTimeOffset.UtcNow - lastPass;
+            if (sinceLast > Tick + TimeSpan.FromSeconds(120)) _o.Log($"CHECK_RUNNER_LATE: this pass started {(int)(sinceLast - Tick).TotalSeconds}s later than due. The agent process was suspended or blocked (machine asleep, or a stuck call).");
+            lastPass = DateTimeOffset.UtcNow;
             try
             {
                 if (!string.IsNullOrEmpty(_o.Token()) && !string.IsNullOrEmpty(_o.AgentId()))

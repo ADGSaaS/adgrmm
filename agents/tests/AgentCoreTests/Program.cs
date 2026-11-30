@@ -225,6 +225,7 @@ catch (Exception ex)
 // ── Software installs and installed-software inventory ─────────────────────
 await SoftwareTests.Run(Check);
 await RegistryUninstallTests.Run(Check);
+await LivenessTests.Run(Check);
 await LinuxPatchTests.Run(Check);
 await UpdatesTests.Run(Check);
 await PerfTests.Run(Check);

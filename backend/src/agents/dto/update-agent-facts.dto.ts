@@ -39,4 +39,9 @@ export class UpdateAgentFactsDto {
     @IsOptional()
     @IsObject()
     facts?: Record<string, any>;
+
+    // What the agent says about itself (session state, lateness, failures); cleaned before it is stored
+    @IsOptional()
+    @IsObject()
+    agentHealth?: Record<string, any>;
 }

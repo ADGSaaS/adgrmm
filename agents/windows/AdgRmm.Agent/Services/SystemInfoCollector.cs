@@ -449,9 +449,12 @@ public sealed class SystemInfoCollector
         return null;
     }
 
+    /// <summary>A query that never answers must not block the caller forever (the heartbeat asks every beat).</summary>
+    private static System.Management.EnumerationOptions WmiOptions() => new() { Timeout = TimeSpan.FromSeconds(8), ReturnImmediately = false };
+
     private static object WmiSingle(string cls, string prop)
     {
-        using var searcher = new ManagementObjectSearcher($"SELECT {prop} FROM {cls}");
+        using var searcher = new ManagementObjectSearcher(@"\\.\root\cimv2", $"SELECT {prop} FROM {cls}", WmiOptions());
         foreach (var o in searcher.Get())
         {
             using var mo = (ManagementObject)o;
@@ -465,7 +468,7 @@ public sealed class SystemInfoCollector
         var props = propsCsv.Split(',').Select(s => s.Trim()).ToArray();
         var list = new List<Dictionary<string, object>>();
 
-        using var searcher = new ManagementObjectSearcher($"SELECT {propsCsv} FROM {cls}");
+        using var searcher = new ManagementObjectSearcher(@"\\.\root\cimv2", $"SELECT {propsCsv} FROM {cls}", WmiOptions());
         foreach (var o in searcher.Get())
         {
             using var mo = (ManagementObject)o;
