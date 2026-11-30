@@ -3026,3 +3026,64 @@ model agent_network_seen {
   address      String
   last_seen_at DateTime @default(now()) @db.Timestamptz(6)
 }
+
+/// Imported security baseline profiles (the built-in ones live in code).
+model security_profiles {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @db.Uuid
+  key             String
+  name            String
+  definition      Json
+  created_at      DateTime @default(now()) @db.Timestamptz(6)
+  created_by      String?  @db.Uuid
+
+  @@unique([organization_id, key])
+}
+
+/// Which security baseline profile applies globally or to one customer.
+model security_profile_assignments {
+  organization_id String   @db.Uuid
+  scope           String
+  scope_id        String   @default("")
+  profile_key     String
+  updated_at      DateTime @default(now()) @db.Timestamptz(6)
+  updated_by      String?  @db.Uuid
+
+  @@id([organization_id, scope, scope_id])
+}
+
+/// The latest result of a device for a security baseline profile.
+model device_profile_scans {
+  device_id       String    @db.Uuid
+  profile_key     String
+  profile_version Int       @default(1)
+  scanned_at      DateTime? @db.Timestamptz(6)
+  attempted_at    DateTime  @default(now()) @db.Timestamptz(6)
+  ok              Boolean   @default(false)
+  score           Int?
+  grade           String?
+  counts          Json?
+  results         Json?
+  message         String?
+  pending_job_id  String?   @db.Uuid
+  pending_at      DateTime? @db.Timestamptz(6)
+
+  @@id([device_id, profile_key])
+}
+
+/// One line per finished profile scan.
+model device_profile_scan_history {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  device_id       String   @db.Uuid
+  profile_key     String
+  profile_version Int
+  scanned_at      DateTime @db.Timestamptz(6)
+  score           Int?
+  grade           String?
+  passed          Int      @default(0)
+  failed          Int      @default(0)
+  unknown         Int      @default(0)
+  not_applicable  Int      @default(0)
+
+  @@index([device_id, profile_key, scanned_at(sort: Desc)], map: "device_profile_scan_history_idx")
+}

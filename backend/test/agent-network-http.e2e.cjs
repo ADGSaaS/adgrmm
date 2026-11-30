@@ -302,6 +302,7 @@ async function main() {
     await test("off lets every address through", async () => {
         assert.equal((await put({ mode: "off" })).status, 200);
         assert.notEqual((await ping(xff("192.0.2.222"))).status, 403);
+        assert.equal((await put({ proxyMode: "legacy", trustedProxies: "", cloudflareHeader: false })).status, 200, "left as it was found");
     });
 
     await db.end();
