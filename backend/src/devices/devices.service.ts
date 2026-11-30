@@ -678,11 +678,9 @@ export class DevicesService {
     try {
       await this.prisma.$transaction(async (tx) => {
         await tx.devices.update({ where: { id: deviceId }, data: { site_id: siteId, updated_at: now } });
-        if (from?.clientId !== to.clientId) {
-          // the asset goes with the device; whoever owns assets does it (the built-in one, or nothing when another system owns them)
-          if (this.assets) await this.assets.moveToCustomer(tx, deviceId, to.clientId, now);
-          else await tx.assets.updateMany({ where: { device_id: deviceId }, data: { client_id: to.clientId, updated_at: now } });
-        }
+        // the asset goes with the device, to its customer and its site; whoever owns assets does it (the built-in one, or nothing when another system owns them)
+        if (this.assets) await this.assets.moveToCustomer(tx, deviceId, to.clientId, now, to.siteId);
+        else await tx.assets.updateMany({ where: { device_id: deviceId }, data: { client_id: to.clientId, site_id: to.siteId, updated_at: now } });
         // A token made for this device at its old customer must not bring it back.
         await tx.endpoint_enrollments.updateMany({ where: { device_id: deviceId, used_at: null, expires_at: { gt: now } }, data: { expires_at: now, updated_at: now } });
         await tx.device_changes.create({

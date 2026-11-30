@@ -15,7 +15,10 @@ type SettingsRow = { provider: string; external_name: string | null; external_ur
 /** The asset type of the built-in asset manager that fits what a host probably is. */
 export function assetKindOf(guess: string): string {
     if (guess === "printer") return "printer";
-    if (guess === "network" || guess === "switch") return "network";
+    if (guess === "switch") return "switch";
+    if (guess === "network") return "network";
+    if (guess === "camera") return "camera";
+    if (guess === "nas") return "storage";
     if (guess === "windows" || guess === "linux" || guess === "virtual") return "computer";
     return "other";
 }
@@ -100,15 +103,15 @@ export class AssetsService {
     /** Every built-in asset, for importing into the other asset manager. The keys (customer id, device id, serial number) are what a match is made on. */
     async export(format: "json" | "csv"): Promise<{ contentType: string; filename: string; body: string }> {
         const orgId = await this.orgs.getDefaultOrganizationId();
-        const rows = await this.prisma.assets.findMany({ where: { organization_id: orgId }, include: { clients: { select: { id: true, name: true } } }, orderBy: [{ client_id: "asc" }, { name: "asc" }], take: 100_000 });
+        const rows = await this.prisma.assets.findMany({ where: { organization_id: orgId }, include: { clients: { select: { id: true, name: true } }, sites: { select: { id: true, name: true } } }, orderBy: [{ client_id: "asc" }, { name: "asc" }], take: 100_000 });
         const items = rows.map((a) => ({
-            id: a.id, customerId: a.client_id, customer: a.clients.name, deviceId: a.device_id, name: a.name, kind: a.kind, manufacturer: a.manufacturer, model: a.model,
+            id: a.id, customerId: a.client_id, customer: a.clients.name, siteId: a.site_id, site: a.sites?.name ?? null, deviceId: a.device_id, name: a.name, kind: a.kind, manufacturer: a.manufacturer, model: a.model,
             serialNumber: a.serial_number, location: a.location, purchaseDate: a.purchase_date?.toISOString().slice(0, 10) ?? null, expiresAt: a.expires_at?.toISOString().slice(0, 10) ?? null,
             notes: a.notes, source: a.source, details: a.details,
         }));
         const stamp = new Date().toISOString().slice(0, 10);
         if (format === "json") return { contentType: "application/json; charset=utf-8", filename: `adgrmm-assets-${stamp}.json`, body: JSON.stringify({ exportedAt: new Date().toISOString(), count: items.length, assets: items }, null, 2) };
-        const cols = ["id", "customerId", "customer", "deviceId", "name", "kind", "manufacturer", "model", "serialNumber", "location", "purchaseDate", "expiresAt", "notes", "source", "details"] as const;
+        const cols = ["id", "customerId", "customer", "deviceId", "name", "kind", "manufacturer", "model", "serialNumber", "location", "purchaseDate", "expiresAt", "notes", "source", "details", "siteId", "site"] as const;
         return { contentType: "text/csv; charset=utf-8", filename: `adgrmm-assets-${stamp}.csv`, body: [cols.join(","), ...items.map((i) => cols.map((c) => csvCell((i as any)[c])).join(","))].join("\r\n") + "\r\n" };
     }
 
@@ -123,10 +126,10 @@ export class AssetsService {
         return out;
     }
 
-    /** A device moved to another customer takes its asset along. Inside the move's own transaction. */
-    async moveToCustomer(tx: Prisma.TransactionClient, deviceId: string, clientId: string, at: Date): Promise<void> {
+    /** A device moved to another customer or site takes its asset along (customer and site). Inside the move's own transaction. */
+    async moveToCustomer(tx: Prisma.TransactionClient, deviceId: string, clientId: string, at: Date, siteId?: string | null): Promise<void> {
         if (!(await this.isBuiltin())) return;
-        await tx.assets.updateMany({ where: { device_id: deviceId }, data: { client_id: clientId, updated_at: at } });
+        await tx.assets.updateMany({ where: { device_id: deviceId }, data: { client_id: clientId, ...(siteId !== undefined ? { site_id: siteId } : {}), updated_at: at } });
     }
 
     /** Records a host with no agent as an asset (or finds the one that already is). A host already linked keeps its link. */
@@ -142,7 +145,7 @@ export class AssetsService {
         if (existing[0]) return { provider: "builtin", ref: existing[0].id, alreadyLinked: true };
         const row = await this.prisma.assets.create({
             data: {
-                organization_id: h.organizationId, client_id: clientId, name: h.name.slice(0, 200), kind: assetKindOf(h.guess), manufacturer: h.vendor, source: h.source,
+                organization_id: h.organizationId, client_id: clientId, site_id: h.siteId, name: h.name.slice(0, 200), kind: assetKindOf(h.guess), manufacturer: h.vendor, source: h.source,
                 notes: h.description ? h.description.slice(0, 500) : null,
                 details: { ip: h.ip, mac: h.mac, vendor: h.vendor, ports: h.ports, guess: h.guess, recordedFrom: h.source === "snmp" ? "SNMP monitoring" : "network discovery" } as Prisma.InputJsonValue,
             },
