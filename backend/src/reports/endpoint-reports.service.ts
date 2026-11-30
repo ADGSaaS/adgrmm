@@ -32,6 +32,7 @@ import { drawCharts } from "./pdf-charts";
 import { EXTRA_BUILDERS, EXTRA_CATALOG, type ExtraKey } from "./extra-reports";
 import { SERVICE_BUILDERS, SERVICE_CATALOG, type ServiceKey } from "./service-reports";
 import { HISTORY_BUILDERS, HISTORY_CATALOG, type HistoryKey } from "./history-reports";
+import { PERFORMANCE_BUILDERS, PERFORMANCE_CATALOG, type PerformanceKey } from "./performance-reports";
 
 export type { ColumnType, ReportColumn, ViewSpec } from "./report-view";
 
@@ -48,7 +49,7 @@ export type ReportKey =
     | "hardware-inventory" | "software-inventory" | "software-summary"
     | "device-health" | "security-status"
     | "patch-compliance" | "patch-missing" | "patch-activity"
-    | "alert-history" | "remote-sessions" | ExtraKey | ServiceKey | HistoryKey;
+    | "alert-history" | "remote-sessions" | ExtraKey | ServiceKey | HistoryKey | PerformanceKey;
 
 export type ReportDefinition = {
     key: ReportKey;
@@ -90,6 +91,10 @@ export type ReportInput = {
     businessHoursOnly?: string;
     slowDays?: number;
     maxLocalAdmins?: number;
+    /** Performance history: look back this many hours instead of using dates, and the high and normal levels (percent). */
+    hours?: number;
+    highPercent?: number;
+    normalPercent?: number;
 };
 
 export type ReportResult = {
@@ -110,6 +115,8 @@ export type ReportResult = {
     groups: Array<{ value: string; count: number }>;
     view: ViewSpec;
     notes: string[];
+    /** Plain sentences about what the numbers mean, shown above the table. */
+    findings?: string[];
     truncated: boolean;
 };
 
@@ -120,6 +127,9 @@ export type Built = {
     summarize: (rows: Row[]) => Summary;
     charts: ChartSpec[];
     notes?: string[];
+    findings?: string[];
+    /** Charts drawn from data the builder has (a time series), added to the ones made from the rows. */
+    extraCharts?: Chart[];
     params?: Record<string, string | number>;
     period?: { from: string; to: string } | null;
     truncated: boolean;
@@ -233,8 +243,8 @@ const BASE_CATALOG: ReportDefinition[] = [
     },
 ];
 
-const ALL_BUILDERS = { ...EXTRA_BUILDERS, ...SERVICE_BUILDERS, ...HISTORY_BUILDERS };
-export const CATALOG: ReportDefinition[] = [...BASE_CATALOG, ...EXTRA_CATALOG, ...SERVICE_CATALOG, ...HISTORY_CATALOG];
+const ALL_BUILDERS = { ...EXTRA_BUILDERS, ...SERVICE_BUILDERS, ...HISTORY_BUILDERS, ...PERFORMANCE_BUILDERS };
+export const CATALOG: ReportDefinition[] = [...BASE_CATALOG, ...EXTRA_CATALOG, ...SERVICE_CATALOG, ...HISTORY_CATALOG, ...PERFORMANCE_CATALOG];
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const sum = (rows: Row[], key: string) => rows.reduce((s, r) => s + (typeof r[key] === "number" ? (r[key] as number) : 0), 0);
@@ -470,10 +480,11 @@ export class EndpointReportsService {
             totalRows: built.rows.length,
             matchedRows: matched.length,
             summary: built.summarize(matched),
-            charts: buildCharts(matched, built.charts),
+            charts: [...buildCharts(matched, built.charts), ...(built.extraCharts ?? [])],
             groups: groupCounts(rows, view.groupBy),
             view,
             notes: built.notes ?? [],
+            findings: built.findings ?? [],
             truncated: built.truncated,
         };
     }
@@ -1339,6 +1350,8 @@ export class EndpointReportsService {
             doc.font("Helvetica-Bold").fontSize(10).fillColor("#111111").text(result.summary.map((s) => `${s.label}: ${s.value}`).join("    "), { width: pageWidth });
             doc.moveDown(0.4);
         }
+        for (const finding of result.findings ?? []) doc.font("Helvetica").fontSize(9).fillColor("#111111").text(`- ${finding}`, { width: pageWidth });
+        if (result.findings?.length) doc.moveDown(0.3);
         for (const note of result.notes) doc.font("Helvetica-Oblique").fontSize(8).fillColor("#555555").text(note, { width: pageWidth });
         if (result.truncated) doc.font("Helvetica-Oblique").fontSize(8).fillColor("#aa0000").text(`Only the first ${MAX_ROWS} rows are included.`);
         doc.moveDown(0.4);

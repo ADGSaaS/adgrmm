@@ -15,6 +15,10 @@
 import { Injectable } from "@nestjs/common";
 import { PrismaService } from "../storage/prisma.service";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
+import { retentionDays } from "../checks/checks-retention.service";
+import { csvCell } from "../assets/assets.service";
+import { EXPORT_MAX_SAMPLES, loadExport } from "./performance-data";
+import { resolveWindow } from "./performance-stats";
 
 export type MetricRange = "1h" | "12h" | "24h" | "7d" | "30d";
 
@@ -89,6 +93,22 @@ export class DeviceMetricsService {
         if (d) return d.id;
         const a = await this.prisma.agents.findUnique({ where: { id }, select: { device_id: true } });
         return a?.device_id ?? null;
+    }
+
+    /**
+     * The raw CPU, memory and disk measurements of one device as a CSV (one row per minute with data, one column per measure, percent in use).
+     * Limited to what is kept (the check-run retention) and to EXPORT_MAX_SAMPLES readings; the note says when it was cut.
+     */
+    async performanceCsv(deviceId: string, q: { hours?: string; from?: string; to?: string }) {
+        const w = resolveWindow({ hours: q.hours, from: q.from, to: q.to }, new Date(), retentionDays());
+        const out = await loadExport(this.prisma, deviceId, w);
+        const notes: string[] = [];
+        if (w.outside) notes.push(`Nothing is kept for that period (${w.retentionDays} days are kept).`);
+        else if (w.clamped) notes.push(`Only the last ${w.retentionDays} days are kept, so the file starts ${w.from.toISOString().slice(0, 16).replace("T", " ")} UTC.`);
+        if (out.truncated) notes.push(`The file was cut at ${EXPORT_MAX_SAMPLES.toLocaleString("en-US")} readings; choose a shorter period for the rest.`);
+        if (!out.rows.length && !w.outside) notes.push("No measurements were recorded in that period.");
+        const body = "\uFEFF" + [out.header.map(csvCell).join(","), ...out.rows.map((r) => r.map(csvCell).join(","))].join("\r\n") + "\r\n";
+        return { body, note: notes.join(" "), truncated: out.truncated, rows: out.rows.length, from: w.from, to: w.to };
     }
 
     async series(deviceId: string, range: MetricRange) {

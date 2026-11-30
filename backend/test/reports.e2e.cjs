@@ -106,7 +106,7 @@ async function rejects(name, fn, pattern) {
 
     // ---- the catalogue
     const catalog = endpoint.catalog().items;
-    check("the catalogue lists every report", catalog.length === 32 && catalog.every((r) => r.title && r.description && r.permission), catalog.map((r) => r.key));
+    check("the catalogue lists every report", catalog.length === 33 && catalog.every((r) => r.title && r.description && r.permission), catalog.map((r) => r.key));
     await rejects("an unknown report is refused", () => endpoint.run("nope", {}), /Unknown report/);
 
     // ---- hardware inventory
@@ -899,7 +899,7 @@ async function rejects(name, fn, pattern) {
     const qbrXlsx = await full.xlsxFile(qbr);
     check("the review downloads as a PDF and a workbook with the right names", /^quarterly-review-.*\.pdf$/.test(qbrPdf.filename) && qbrPdf.data.subarray(0, 5).toString() === "%PDF-" && /^quarterly-review-.*\.xlsx$/.test(qbrXlsx.filename) && qbrXlsx.data.subarray(0, 2).toString() === "PK", [qbrPdf.filename, qbrXlsx.filename]);
     const bigFull = await full.build({ clientId: harbor.id });
-    check("the All report now has all twenty-seven sections", bigFull.sections.length === 27 && bigFull.omitted.length === 0 && bigFull.recommendations.length >= 4, bigFull.sections.length);
+    check("the All report now has all twenty-eight sections", bigFull.sections.length === 28 && bigFull.omitted.length === 0 && bigFull.recommendations.length >= 4, bigFull.sections.length);
     const bigPdf = await full.pdfFile(bigFull);
     check("and still makes a PDF without a blank last page", bigPdf.data.subarray(0, 5).toString() === "%PDF-" && (bigPdf.data.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length >= 26);
     const qbrEmailed = await full.build({ clientId: harbor.id }, EMAILED_PERMISSIONS, { kind: "qbr", sections: qbrSections, defaultDays: 90 });

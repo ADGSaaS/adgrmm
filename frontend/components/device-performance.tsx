@@ -10,6 +10,7 @@ import { hasPerm } from "@/lib/permissions";
 import { errorText } from "@/components/policies/shared";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { downloadFile } from "@/lib/download-file";
 import { AvailabilityStrip, LineChart, formatRate, type ChartPoint, type ChartSeries, type RateKind } from "@/components/device-charts";
 
 type Pt = { t: string; avg: number; max: number; min: number };
@@ -126,6 +127,20 @@ export default function DevicePerformance({ deviceId, deviceName }: { deviceId: 
     const [adding, setAdding] = React.useState(false);
     const [addNote, setAddNote] = React.useState<string | null>(null);
     const [version, setVersion] = React.useState(0);
+    // export: a number of hours back, or "custom" with two dates
+    const [exp, setExp] = React.useState<{ hours: string; from: string; to: string }>({ hours: "168", from: "", to: "" });
+    const [expBusy, setExpBusy] = React.useState<string | null>(null);
+    const [expNote, setExpNote] = React.useState<string | null>(null);
+    const expQuery = () => (exp.hours === "custom" ? `from=${encodeURIComponent(exp.from)}&to=${encodeURIComponent(exp.to)}` : `hours=${exp.hours}`);
+    const exportAs = async (kind: "csv" | "pdf") => {
+        if (exp.hours === "custom" && (!exp.from || !exp.to)) { setExpNote("Choose both dates."); return; }
+        setExpBusy(kind); setExpNote(null);
+        try {
+            const id = encodeURIComponent(deviceId);
+            const r = kind === "csv" ? await downloadFile(`/api/devices/${id}/performance/export?${expQuery()}`, "performance.csv") : await downloadFile(`/api/reports/run/performance-history?deviceId=${id}&${expQuery()}&format=pdf`, "performance-history.pdf");
+            setExpNote([`Saved ${r.filename}.`, r.note].filter(Boolean).join(" "));
+        } catch (e) { setExpNote(errorText(e)); } finally { setExpBusy(null); }
+    };
 
     React.useEffect(() => {
         let alive = true;
@@ -236,6 +251,26 @@ export default function DevicePerformance({ deviceId, deviceName }: { deviceId: 
                         </p>
                     </>
                 ) : null}
+
+                <section aria-label="Export performance history" className="space-y-2 border-t pt-4" data-testid="performance-export">
+                    <h3 className="text-sm font-medium">Export this history</h3>
+                    <p className="text-xs text-muted-foreground">A CSV of the measurements, or a PDF with statistics (minimum, average, median, 95th percentile, maximum, time above 90%), charts and findings. Detailed measurements are kept for {m?.retentionDays ?? 14} days; a longer range is cut to that and the file says so.</p>
+                    <div className="flex flex-wrap items-end gap-2">
+                        <label className="grid gap-1 text-xs"><span>Range</span>
+                            <select aria-label="Export range" className="h-9 rounded-md border bg-background px-2 text-sm" value={exp.hours} onChange={(e) => setExp({ ...exp, hours: e.target.value })}>
+                                <option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="336">Last 14 days</option><option value="720">Last 30 days (cut to what is kept)</option><option value="custom">Custom dates</option>
+                            </select></label>
+                        {exp.hours === "custom" ? (
+                            <>
+                                <label className="grid gap-1 text-xs"><span>From</span><input type="date" aria-label="Export from" className="h-9 rounded-md border bg-background px-2 text-sm" value={exp.from} onChange={(e) => setExp({ ...exp, from: e.target.value })} /></label>
+                                <label className="grid gap-1 text-xs"><span>To</span><input type="date" aria-label="Export to" className="h-9 rounded-md border bg-background px-2 text-sm" value={exp.to} onChange={(e) => setExp({ ...exp, to: e.target.value })} /></label>
+                            </>
+                        ) : null}
+                        <Button type="button" size="sm" variant="outline" disabled={expBusy !== null} onClick={() => void exportAs("csv")}>{expBusy === "csv" ? "Preparing…" : "Download CSV"}</Button>
+                        <Button type="button" size="sm" variant="outline" disabled={expBusy !== null} onClick={() => void exportAs("pdf")}>{expBusy === "pdf" ? "Preparing…" : "Download PDF summary"}</Button>
+                    </div>
+                    {expNote ? <p role="status" className="text-xs">{expNote}</p> : null}
+                </section>
 
                 <section aria-label="Availability and disk free history" className="space-y-3 border-t pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">

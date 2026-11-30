@@ -4,7 +4,7 @@
 // almost nothing to the file size. They follow the same rules as the charts on screen: the same kinds, the same
 // colours for good and bad words, and the same data (which already follows whatever filter the person chose).
 
-export type PdfChart = { key: string; title: string; kind: "bar" | "donut" | "line"; data: Array<{ label: string; value: number }> };
+export type PdfChart = { key: string; title: string; kind: "bar" | "donut" | "line"; data: Array<{ label: string; value: number }>; scale?: "percent"; threshold?: number; peaks?: number[] };
 
 const PALETTE = ["#6366f1", "#22c55e", "#f59e0b", "#0ea5e9", "#06b6d4", "#a855f7", "#84cc16", "#14b8a6"];
 const GREY = "#94a3b8";
@@ -12,7 +12,7 @@ const GREY = "#94a3b8";
 const WARM = ["#ef4444", "#f97316", "#eab308", "#dc2626", "#fb7185", "#b45309"];
 const COOL_GOOD = ["#22c55e", "#16a34a", "#4ade80"];
 const GOOD = /^(online|healthy|success|resolved|on|encrypted|protected|compliant|current|supported|ready|probably ready|in warranty|meets target|no findings|met|[AB])$/i;
-const BAD = /^(offline|off|needs attention|crit|denied|failed|open|out of date|not encrypted|missing patches|scan overdue|not scanned|scan failed|critical|replace now|out of support|not ready|stale|no agent|never seen|[DF]|expired|full soon|below target|high risk|medium risk|non-compliant|noisy|breached|installed late|missing too long|never resolved)$/i;
+const BAD = /^(offline|off|needs attention|crit|denied|failed|open|out of date|not encrypted|missing patches|scan overdue|not scanned|scan failed|critical|replace now|out of support|not ready|stale|no agent|never seen|[DF]|expired|full soon|below target|high risk|medium risk|non-compliant|noisy|breached|often high|under pressure|installed late|missing too long|never resolved)$/i;
 
 /** Quiet words stay grey, good ones green and bad ones red, whatever place in the ranking they come in. */
 export function chartColour(label: string, index: number): string {
@@ -90,6 +90,7 @@ function donut(doc: any, chart: PdfChart, box: Box) {
 }
 
 function line(doc: any, chart: PdfChart, box: Box) {
+    if (chart.scale === "percent") return percentLine(doc, chart, box);
     const data = chart.data;
     const max = Math.max(1, ...data.map((d) => d.value));
     const plotH = box.h - 16;
@@ -107,6 +108,28 @@ function line(doc: any, chart: PdfChart, box: Box) {
     doc.font("Helvetica").fontSize(6.5).fillColor("#555555");
     doc.text(data[0]?.label ?? "", box.x, box.y + plotH + 3, { width: box.w / 3, lineBreak: false });
     doc.text(`busiest day: ${number(max)}`, box.x + box.w / 3, box.y + plotH + 3, { width: box.w / 3, align: "center", lineBreak: false });
+    doc.text(data[data.length - 1]?.label ?? "", box.x + (box.w * 2) / 3, box.y + plotH + 3, { width: box.w / 3, align: "right", lineBreak: false });
+}
+
+/** A time series on a fixed 0 to 100 scale: the average as a line, the highest reading of each point as a lighter line, and the high level as a dashed line. */
+function percentLine(doc: any, chart: PdfChart, box: Box) {
+    const data = chart.data;
+    const plotH = box.h - 16;
+    const stepX = data.length > 1 ? box.w / (data.length - 1) : 0;
+    const yFor = (v: number) => box.y + 2 + (1 - Math.min(100, Math.max(0, v)) / 100) * (plotH - 4);
+    doc.moveTo(box.x, box.y + plotH).lineTo(box.x + box.w, box.y + plotH).lineWidth(0.5).strokeColor("#cbd5e1").stroke();
+    if (typeof chart.threshold === "number") doc.moveTo(box.x, yFor(chart.threshold)).lineTo(box.x + box.w, yFor(chart.threshold)).dash(2, { space: 2 }).lineWidth(0.6).strokeColor("#ef4444").stroke().undash();
+    const draw = (values: number[], colour: string, width: number) => {
+        if (values.length < 2) return;
+        doc.moveTo(box.x, yFor(values[0]));
+        values.forEach((v, i) => doc.lineTo(box.x + i * stepX, yFor(v)));
+        doc.lineWidth(width).strokeColor(colour).stroke();
+    };
+    if (chart.peaks && chart.peaks.length === data.length) draw(chart.peaks, "#c7d2fe", 0.8);
+    draw(data.map((d) => d.value), "#6366f1", 1.4);
+    doc.font("Helvetica").fontSize(6.5).fillColor("#555555");
+    doc.text(data[0]?.label ?? "", box.x, box.y + plotH + 3, { width: box.w / 2.2, lineBreak: false });
+    doc.text(`0-100%, red line ${chart.threshold ?? ""}%`, box.x + box.w / 3, box.y + plotH + 3, { width: box.w / 3, align: "center", lineBreak: false });
     doc.text(data[data.length - 1]?.label ?? "", box.x + (box.w * 2) / 3, box.y + plotH + 3, { width: box.w / 3, align: "right", lineBreak: false });
 }
 

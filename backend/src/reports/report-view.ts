@@ -298,7 +298,11 @@ export type ChartSpec =
     | { key: string; title: string; kind: "line"; field: string; days: number }
     | { key: string; title: string; kind: "bar"; flags: Array<{ field: string; label: string }> };
 
-export type Chart = { key: string; title: string; kind: "bar" | "donut" | "line"; data: Array<{ label: string; value: number }> };
+export type Chart = {
+    key: string; title: string; kind: "bar" | "donut" | "line"; data: Array<{ label: string; value: number }>;
+    /** A line on a 0 to 100 scale, with a level line (`threshold`) and the highest reading of each point (`peaks`). */
+    scale?: "percent"; threshold?: number; peaks?: number[];
+};
 
 export function buildCharts(rows: Row[], specs: ChartSpec[]): Chart[] {
     return specs.map((spec): Chart => {

@@ -365,6 +365,7 @@ Steps:
 5. Open a brand-new device (installed today) and confirm the graphs say why there is nothing to draw yet, instead of a blank box.
 6. Compare the current CPU use to Task Manager (Windows) or top (Linux) while loading the CPU briefly, then check the 24-hour graph shows a bump.
 Expected result: Three periods of CPU and memory graphs plus a long disk-free and availability history, with a clear message when data is missing.
+7. Under "Export this history" choose a range, download the CSV and the PDF summary, and compare the statistics and findings with the graphs (see docs/changes/assets.md).
 Report if: A graph is empty on a device with days of history; the time axis is wrong; switching period does nothing; there is no explanation for an empty chart; or values are clearly wrong (for example 0% for a busy machine).
 
 ### 1.16 Windows service, process and event log tools
@@ -1423,6 +1424,7 @@ Steps:
 5. Reload and confirm the others are still there.
 Expected result: Non-agent assets can be created, searched and filtered by type, edited and deleted.
 Report if: A type is missing; a saved asset disappears or loses fields; a licence end date is not shown.
+See also docs/changes/assets.md: assets now belong to a site of their customer, and firewalls, routers, switches, access points, UPS units, storage, cameras and desk phones have IP, MAC and firmware fields.
 
 ### 6.5 Warranty and expiry tracking
 Needs: A browser, a staff login, a mailbox that receives the expiry emails (email has not been tried for real), and a developer if you cannot wait for the 30, 7 and 1 day marks.
