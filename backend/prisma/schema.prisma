@@ -1190,7 +1190,7 @@ model ticket_saved_views {
   created_at      DateTime @default(now()) @db.Timestamptz(6)
   updated_at      DateTime @default(now()) @db.Timestamptz(6)
 
-  @@index([organization_id, shared])
+  @@index([organization_id, shared], map: "ticket_saved_views_org_idx")
 }
 
 /// The view a person has made "my default": it is applied each time they open the Tickets list.

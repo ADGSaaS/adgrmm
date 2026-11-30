@@ -441,7 +441,7 @@ export function Composer({
     const rememberBox = (h: number) => {
         try { window.localStorage.setItem("adgrmm.ticketReplyHeight", String(Math.round(h))); } catch { /* not remembered */ }
     };
-    const shownHeight = expanded ? clampBox(Math.round((typeof window === "undefined" ? 600 : window.innerHeight) * 0.5)) : clampBox(boxHeight);
+    const shownHeight = expanded ? clampBox(Math.round((typeof window === "undefined" ? 600 : window.innerHeight) * 0.3)) : clampBox(boxHeight);
 
     async function pickCanned(id: string) {
         const match = canned.find((c) => c.id === id);
@@ -529,7 +529,7 @@ export function Composer({
     }
 
     return (
-        <SectionCard className={cn("shrink-0 flex flex-col min-h-0 overflow-hidden", expanded ? "max-h-[80dvh]" : docked ? "max-h-[42dvh]" : "max-h-[48dvh] lg:max-h-none")}>
+        <SectionCard className={cn("shrink-0 flex flex-col min-h-0 overflow-hidden", expanded ? "max-h-[60dvh]" : docked ? "max-h-[42dvh]" : "max-h-[48dvh] lg:max-h-none")}>
             <div
                 role="separator"
                 aria-orientation="horizontal"

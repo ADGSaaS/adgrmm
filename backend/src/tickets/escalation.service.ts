@@ -67,7 +67,7 @@ export class EscalationService {
     async summary(req: any) {
         const orgId = orgOf(req);
         const [cfg, levels] = await Promise.all([this.config(orgId), this.defaultLevels(orgId)]);
-        return { enabled: cfg.enabled && levels.length >= 2, requireReason: cfg.requireReason, raisePriority: cfg.raisePriority, levels: levels.map((l) => ({ level: l.level, name: l.name })) };
+        return { enabled: cfg.enabled && levels.length >= 2, requireReason: cfg.requireReason, raisePriority: cfg.raisePriority, notify: cfg.notify, levels: levels.map((l) => ({ level: l.level, name: l.name })) };
     }
 
     /** The name of each level, for decorating a list of tickets. Empty when nothing is set up. */

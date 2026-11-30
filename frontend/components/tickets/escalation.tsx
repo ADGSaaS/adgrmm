@@ -12,11 +12,11 @@ import { useMe } from "@/lib/use-me";
 import { hasPerm } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 
-export type EscalationSummary = { enabled: boolean; requireReason: boolean; raisePriority: boolean; levels: { level: number; name: string }[] };
+export type EscalationSummary = { enabled: boolean; requireReason: boolean; raisePriority: boolean; notify?: boolean; levels: { level: number; name: string }[] };
 export type EscalationMove = { ok: boolean; level: number; levelName: string; assigneeUserId: string | null; priority: string; notified: boolean; note?: string };
 export type EscalationEntry = { id: string; at: string; direction: "up" | "down"; fromLevel: number; toLevel: number; fromName: string | null; toName: string | null; reason: string | null; by: string | null; fromAssignee: string | null; toAssignee: string | null; fromPriority: string | null; toPriority: string | null };
 
-const OFF: EscalationSummary = { enabled: false, requireReason: false, raisePriority: false, levels: [] };
+const OFF: EscalationSummary = { enabled: false, requireReason: false, raisePriority: false, notify: true, levels: [] };
 let cache: { at: number; value: EscalationSummary } | null = null;
 
 const messageOf = (e: unknown) => {
@@ -106,7 +106,7 @@ export function EscalateDialog({ open, onOpenChange, ticketId, ticketTitle, dire
                     <DialogDescription>
                         {ticketTitle ? `"${ticketTitle}" ` : "The ticket "}
                         {direction === "up"
-                            ? `is handed to whoever ${nameOf(to)} is set to${summary.raisePriority ? ", and its priority goes up one step" : ""}. They are told by email.`
+                            ? `is handed to whoever ${nameOf(to)} is set to${summary.raisePriority ? ", and its priority goes up one step" : ""}.${summary.notify === false ? "" : " They are told by email."}`
                             : `moves back to ${nameOf(to)} and is handed to whoever that level is set to.`}
                     </DialogDescription>
                 </DialogHeader>
