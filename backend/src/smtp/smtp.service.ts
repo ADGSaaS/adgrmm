@@ -277,7 +277,15 @@ export class SmtpService {
     }
 
     /** Sends one message through the mailbox set up for this purpose: plain text, with an HTML version alongside when `html` is given. */
-    async sendPlain(purpose: EmailPurpose, to: string, subject: string, text: string, html?: string) {
+    async sendPlain(
+        purpose: EmailPurpose,
+        to: string,
+        subject: string,
+        text: string,
+        html?: string,
+        /** Optional, for mail that belongs to a conversation: ids are given without angle brackets. */
+        thread?: { messageId?: string; inReplyTo?: string; references?: string[]; cc?: string[] },
+    ) {
         const all = await this.repo.getAllRaw();
         const r = all[purpose];
         if (!r?.smtp_host || !r?.smtp_port || !r?.smtp_from_address) {
@@ -287,9 +295,20 @@ export class SmtpService {
         const { opts, message } = await this.buildTransport(r);
         if (!opts) return { ok: false, result: message! };
 
+        const angle = (id: string) => `<${id.replace(/^<|>$/g, "")}>`;
         try {
-            await this.nodemailerTransport(opts).sendMail({ from: r.smtp_from_address, to, subject, text, ...(html ? { html } : {}) });
-            return { ok: true, result: "Sent" };
+            await this.nodemailerTransport(opts).sendMail({
+                from: r.smtp_from_address,
+                to,
+                subject,
+                text,
+                ...(html ? { html } : {}),
+                ...(thread?.cc?.length ? { cc: thread.cc } : {}),
+                ...(thread?.messageId ? { messageId: angle(thread.messageId) } : {}),
+                ...(thread?.inReplyTo ? { inReplyTo: angle(thread.inReplyTo) } : {}),
+                ...(thread?.references?.length ? { references: thread.references.map(angle) } : {}),
+            });
+            return { ok: true, result: "Sent", messageId: thread?.messageId };
         } catch (e: any) {
             return { ok: false, result: this.formatMailError(e) };
         }

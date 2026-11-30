@@ -2,7 +2,7 @@ import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Post,
 import type { Request, Response } from "express";
 import { Public } from "../auth/public.decorator";
 import { RequirePerm } from "../auth/require-perm.decorator";
-import { SupportMailboxService } from "./support-mailbox.service";
+import { SupportMailboxService, type SaveInput } from "./support-mailbox.service";
 
 function orgOf(req: Request): string {
     const u = (req as any)?.user;
@@ -32,9 +32,26 @@ export class SupportMailboxController {
 
     @Put()
     @RequirePerm("settings.write")
-    async save(@Req() req: Request, @Body() body: { source?: "microsoft" | "imap"; tenantId?: string; clientId?: string; clientSecret?: string; enabled?: boolean }) {
-        if (body?.source !== undefined && body.source !== "microsoft" && body.source !== "imap") throw new BadRequestException("source must be microsoft or imap");
+    async save(@Req() req: Request, @Body() body: SaveInput) {
+        if (body?.source !== undefined && body.source !== "microsoft" && body.source !== "imap" && body.source !== "graph") throw new BadRequestException("source must be microsoft, imap or graph");
+        for (const k of ["tenantId", "clientId", "clientSecret", "mailboxAddress", "graphFolder", "graphProcessedFolder"] as const) {
+            if (body?.[k] !== undefined && typeof body[k] !== "string") throw new BadRequestException(`${k} must be text`);
+        }
+        for (const k of ["enabled", "replyAll"] as const) {
+            if (body?.[k] !== undefined && typeof body[k] !== "boolean") throw new BadRequestException(`${k} must be true or false`);
+        }
         return { ...(await this.svc.save(orgOf(req), body ?? {})), redirectUri: redirectUriOf(req) };
+    }
+
+    /** Checks a Microsoft Graph (shared mailbox) setup: sign-in, mailbox access, permissions and whether the app is limited to the mailbox. Changes nothing. */
+    @Post("test")
+    @HttpCode(HttpStatus.OK)
+    @RequirePerm("settings.write")
+    async test(@Req() req: Request, @Body() body: SaveInput & { probeMailbox?: string }) {
+        for (const k of ["tenantId", "clientId", "clientSecret", "mailboxAddress", "graphFolder", "probeMailbox"] as const) {
+            if (body?.[k] !== undefined && typeof body[k] !== "string") throw new BadRequestException(`${k} must be text`);
+        }
+        return this.svc.testGraph(orgOf(req), body ?? {});
     }
 
     @Post("connect")

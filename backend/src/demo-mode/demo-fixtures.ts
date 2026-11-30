@@ -53,7 +53,7 @@ const emailConfig = () => ({
 /* ------------------------------ Support mailbox, SSO ------------------------------ */
 
 const supportMailbox = () => ({
-    enabled: true, source: "microsoft", imapReady: true,
+    enabled: true, source: "microsoft", imapReady: true, graphFolder: "inbox", graphProcessedFolder: "", replyAll: false,
     tenantId: "00000000-0000-0000-0000-00000000d3a0", clientId: "00000000-0000-0000-0000-00000000c11e", hasClientSecret: true,
     connected: true, mailboxAddress: "support@demo-msp.invalid", connectedAt: ago(40 * DAY), lastPolledAt: ago(MIN), lastError: null, lastErrorAt: null,
     redirectUri: "https://demo.invalid/api/support-mailbox/callback",

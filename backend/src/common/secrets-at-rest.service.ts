@@ -54,6 +54,7 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
             ["storage_connections", () => this.storageConnections(counts)],
             ["dkim_settings", () => this.dkimSettings(counts)],
             ["dkim_keys", () => this.dkimKeys(counts)],
+            ["support_mailbox", () => this.supportMailbox(counts)],
         ];
 
         for (const [table, step] of steps) {
@@ -95,6 +96,23 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
 
                 const { count } = await this.prisma.email_settings.updateMany({
                     where: { purpose: row.purpose, [column]: value },
+                    data: { [column]: encryptSecret(value) },
+                });
+                counts.encrypted += count;
+            }
+        }
+    }
+
+    /** The support mailbox's client secret (Microsoft sign-in and Graph modes) and the saved Microsoft sign-in. */
+    private async supportMailbox(counts: SecretsAtRestCounts): Promise<void> {
+        const rows = await this.prisma.support_mailbox.findMany({ select: { organization_id: true, client_secret: true, refresh_token: true } });
+        for (const row of rows) {
+            for (const column of ["client_secret", "refresh_token"] as const) {
+                const value = row[column];
+                if (!this.isPlain(value, counts)) continue;
+
+                const { count } = await this.prisma.support_mailbox.updateMany({
+                    where: { organization_id: row.organization_id, [column]: value },
                     data: { [column]: encryptSecret(value) },
                 });
                 counts.encrypted += count;

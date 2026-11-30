@@ -1,4 +1,5 @@
 // Talking to Microsoft's sign-in service and to Graph. Only what the support mailbox needs.
+import { buildMime, mimeBase64 } from "./mime";
 
 export const IMAP_SCOPE = "https://outlook.office.com/IMAP.AccessAsUser.All";
 export const GRAPH_SEND_SCOPE = "https://graph.microsoft.com/Mail.Send";
@@ -9,7 +10,10 @@ export const CONSENT_SCOPES = ["openid", "profile", "email", "offline_access", I
 /** A token request may name only ONE resource (Microsoft error AADSTS28000 otherwise), so the code is redeemed for the IMAP resource and Graph tokens are fetched later with the refresh token. */
 export const TOKEN_EXCHANGE_SCOPES = ["openid", "profile", "email", "offline_access", IMAP_SCOPE];
 
-const AUTHORITY = "https://login.microsoftonline.com";
+/** Where sign-in requests go. Only a test server ever changes this (SUPPORT_MAILBOX_LOGIN_BASE_URL). */
+export const loginBase = (): string => (process.env.SUPPORT_MAILBOX_LOGIN_BASE_URL || "https://login.microsoftonline.com").replace(/\/+$/, "");
+/** Where Graph requests go. Only a test server ever changes this (SUPPORT_MAILBOX_GRAPH_BASE_URL). */
+export const graphBase = (): string => (process.env.SUPPORT_MAILBOX_GRAPH_BASE_URL || "https://graph.microsoft.com/v1.0").replace(/\/+$/, "");
 
 /** A tenant is a GUID or a domain; anything else could change where the request goes. */
 export function validTenant(tenant: string): boolean {
@@ -31,7 +35,7 @@ export function authorizeUrl(p: { tenant: string; clientId: string; redirectUri:
         prompt: "select_account",
     });
     if (p.loginHint) q.set("login_hint", p.loginHint);
-    return `${AUTHORITY}/${encodeURIComponent(p.tenant)}/oauth2/v2.0/authorize?${q.toString()}`;
+    return `${loginBase()}/${encodeURIComponent(p.tenant)}/oauth2/v2.0/authorize?${q.toString()}`;
 }
 
 export type TokenResult = { accessToken: string; refreshToken: string | null; idToken: string | null; expiresIn: number };
@@ -46,8 +50,8 @@ export class MicrosoftAuthError extends Error {
     }
 }
 
-async function tokenRequest(tenant: string, body: Record<string, string>): Promise<TokenResult> {
-    const res = await fetch(`${AUTHORITY}/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
+export async function tokenRequest(tenant: string, body: Record<string, string>): Promise<TokenResult> {
+    const res = await fetch(`${loginBase()}/${encodeURIComponent(tenant)}/oauth2/v2.0/token`, {
         method: "POST",
         headers: { "content-type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams(body).toString(),
@@ -100,8 +104,38 @@ export function accountFromIdToken(idToken: string | null): string | null {
     }
 }
 
-export async function graphSendMail(accessToken: string, mail: { to: string; subject: string; text: string }): Promise<void> {
-    const res = await fetch("https://graph.microsoft.com/v1.0/me/sendMail", {
+/** What a mail sent through Graph carries besides who, what and the text: the thread it belongs to. */
+export type OutgoingMail = {
+    to: string;
+    subject: string;
+    text: string;
+    cc?: string[];
+    /** Without angle brackets. */
+    messageId?: string;
+    inReplyTo?: string;
+    references?: string[];
+    /** The address the mail is sent as (the mailbox). */
+    from?: string;
+};
+
+/**
+ * Sends as the signed-in person (delegated mode). With a thread to keep, the mail goes as raw MIME, because the JSON form of
+ * sendMail does not accept In-Reply-To or References. If Microsoft refuses the MIME form, the plain form is used so the reply
+ * still goes out (the ticket tag in the subject still threads it when the customer answers).
+ */
+export async function graphSendMail(accessToken: string, mail: OutgoingMail): Promise<void> {
+    const url = `${graphBase()}/me/sendMail`;
+    if (mail.messageId || mail.inReplyTo || (mail.cc?.length ?? 0) > 0) {
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { authorization: `Bearer ${accessToken}`, "content-type": "text/plain" },
+            body: mimeBase64(await buildMime({ ...mail, from: mail.from ?? "" })),
+            signal: AbortSignal.timeout(30_000),
+        });
+        if (res.status === 202 || res.ok) return;
+        if (res.status !== 400) await throwGraph(res);
+    }
+    const res = await fetch(url, {
         method: "POST",
         headers: { authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
         body: JSON.stringify({
@@ -109,12 +143,53 @@ export async function graphSendMail(accessToken: string, mail: { to: string; sub
                 subject: mail.subject,
                 body: { contentType: "Text", content: mail.text },
                 toRecipients: [{ emailAddress: { address: mail.to } }],
+                ...(mail.cc?.length ? { ccRecipients: mail.cc.map((a) => ({ emailAddress: { address: a } })) } : {}),
             },
             saveToSentItems: true,
         }),
         signal: AbortSignal.timeout(30_000),
     });
     if (res.status === 202 || res.ok) return;
+    await throwGraph(res);
+}
+
+async function throwGraph(res: Response): Promise<never> {
     const json: any = await res.json().catch(() => ({}));
     throw new Error(String(json?.error?.message ?? `Microsoft Graph returned HTTP ${res.status}`).slice(0, 300));
+}
+
+/** App-only sign-in (no person): the permissions are the ones an admin granted to the app itself. */
+export const GRAPH_DEFAULT_SCOPE = "https://graph.microsoft.com/.default";
+
+export function clientCredentials(p: { tenant: string; clientId: string; clientSecret: string }) {
+    return tokenRequest(p.tenant, {
+        grant_type: "client_credentials",
+        client_id: p.clientId,
+        client_secret: p.clientSecret,
+        scope: GRAPH_DEFAULT_SCOPE,
+    });
+}
+
+/** The roles (application permissions) named in an access token, read without checking the signature: used only to explain a problem. */
+export function rolesInToken(accessToken: string): string[] {
+    try {
+        const payload = JSON.parse(Buffer.from(accessToken.split(".")[1] ?? "", "base64url").toString("utf8"));
+        return Array.isArray(payload.roles) ? payload.roles.map(String) : [];
+    } catch {
+        return [];
+    }
+}
+
+/** A sign-in error Microsoft sent, in words a person can act on. */
+export function explainAuthError(e: MicrosoftAuthError): string {
+    const m = e.message;
+    if (/AADSTS7000215|AADSTS7000112/.test(m) || e.code === "invalid_client") {
+        return "Microsoft refused the client secret. Check that you pasted the secret's Value (not its Secret ID) and that it belongs to this app.";
+    }
+    if (/AADSTS7000222/.test(m)) return "The client secret has expired. Create a new secret in the app registration and save it here.";
+    if (/AADSTS700016/.test(m)) return "Microsoft does not know this application (client) ID in that tenant. Check both IDs on the app registration's overview page.";
+    if (/AADSTS90002|AADSTS900023|AADSTS50034/.test(m)) return "Microsoft does not know that directory (tenant) ID. Copy it from the app registration's overview page.";
+    if (/AADSTS65001|AADSTS500011|AADSTS650052/.test(m)) return "The app has not been given admin consent. In the app registration open API permissions and choose Grant admin consent.";
+    if (/AADSTS7000218/.test(m)) return "The app registration is set up as a public client. Under Authentication, set Allow public client flows to No.";
+    return `Microsoft refused the sign-in: ${m}`;
 }
