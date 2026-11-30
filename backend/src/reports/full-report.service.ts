@@ -21,6 +21,7 @@ export const FULL_SECTIONS: ReportKey[] = [
     "device-health",
     "availability",
     "disk-trend",
+    "performance-history",
     "stale-devices",
     "security-status",
     "security-score",
@@ -453,9 +454,10 @@ export class FullReportService {
         ];
         if (report.omitted.length) lines.push({ kind: "blank" }, { kind: "heading", a: "Left out" }, ...report.omitted.map((o): SummaryLine => ({ kind: "pair", a: o.title, b: o.reason })));
         for (const s of report.sections) {
-            if (!s.summary.length && !s.notes.length) continue;
+            if (!s.summary.length && !s.notes.length && !(s.findings ?? []).length) continue;
             lines.push({ kind: "blank" }, { kind: "heading", a: s.title });
             for (const item of s.summary) lines.push({ kind: "pair", a: item.label, b: item.value });
+            for (const finding of s.findings ?? []) lines.push({ kind: "text", a: finding });
             for (const note of s.notes) lines.push({ kind: "text", a: note });
             if (s.truncated) lines.push({ kind: "text", a: "Only the first 20,000 rows are included." });
         }
@@ -503,7 +505,7 @@ export class FullReportService {
             highlights: report.highlights,
             scorecard: report.scorecard,
             omitted: report.omitted,
-            sections: report.sections.map((s) => ({ key: s.key, title: s.title, description: s.description, rows: s.rows.length, summary: s.summary, notes: s.notes, truncated: s.truncated })),
+            sections: report.sections.map((s) => ({ key: s.key, title: s.title, description: s.description, rows: s.rows.length, summary: s.summary, notes: s.notes, findings: s.findings ?? [], truncated: s.truncated })),
         };
     }
 }

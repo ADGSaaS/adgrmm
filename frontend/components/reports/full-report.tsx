@@ -223,6 +223,9 @@ export function FullReportPanel({ mode = "full", customId, heading, blurb, onEdi
 
 /** Export report, for a device's page: the same All report, for this one device. */
 export function DeviceReportMenu({ deviceId }: { deviceId: string }) {
+    // the Performance history section covers this many hours back (detailed measurements are kept for 14 days)
+    const [hours, setHours] = React.useState("168");
+    const withRange = (format: "pdf" | "xlsx") => `${fullReportPath({ deviceId }, format)}&hours=${hours}`;
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -231,11 +234,17 @@ export function DeviceReportMenu({ deviceId }: { deviceId: string }) {
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
+                <div className="px-2 py-1.5 text-xs" onKeyDown={(e) => e.stopPropagation()}>
+                    <label className="grid gap-1"><span className="text-muted-foreground">Performance history range</span>
+                        <select aria-label="Performance history range" className="h-8 rounded-md border bg-background px-2 text-sm" value={hours} onChange={(e) => setHours(e.target.value)}>
+                            <option value="24">Last 24 hours</option><option value="168">Last 7 days</option><option value="336">Last 14 days (the most that is kept)</option>
+                        </select></label>
+                </div>
                 <DropdownMenuItem asChild>
-                    <a href={apiUrl(fullReportPath({ deviceId }, "pdf"))} className="flex items-center gap-2"><FileText className="h-4 w-4" /> PDF report</a>
+                    <a href={apiUrl(withRange("pdf"))} className="flex items-center gap-2"><FileText className="h-4 w-4" /> PDF report</a>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                    <a href={apiUrl(fullReportPath({ deviceId }, "xlsx"))} className="flex items-center gap-2"><FileSpreadsheet className="h-4 w-4" /> Excel workbook</a>
+                    <a href={apiUrl(withRange("xlsx"))} className="flex items-center gap-2"><FileSpreadsheet className="h-4 w-4" /> Excel workbook</a>
                 </DropdownMenuItem>
             </DropdownMenuContent>
         </DropdownMenu>

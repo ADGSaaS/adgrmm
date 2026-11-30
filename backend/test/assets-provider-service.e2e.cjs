@@ -94,7 +94,7 @@ const fails = async (fn, re) => { try { await fn(); return false; } catch (e) { 
     check("back to built-in: the hourly fill-in creates the asset of the new device", (await prisma.assets.count({ where: { device_id: other.id } })) === 1);
 
     // ---- helpers
-    check("the asset type of a found host", assetKindOf("printer") === "printer" && assetKindOf("switch") === "network" && assetKindOf("network") === "network" && assetKindOf("windows") === "computer" && assetKindOf("camera") === "other" && assetKindOf("unknown") === "other");
+    check("the asset type of a found host", assetKindOf("printer") === "printer" && assetKindOf("switch") === "switch" && assetKindOf("network") === "network" && assetKindOf("windows") === "computer" && assetKindOf("camera") === "camera" && assetKindOf("unknown") === "other");
     check("CSV cells: quotes doubled, commas and line breaks quoted, formulas made text", csvCell('a,b') === '"a,b"' && csvCell('say "hi"') === '"say ""hi"""' && csvCell("=1+1") === "'=1+1" && csvCell("+SUM(A1)") === "'+SUM(A1)" && csvCell("@x") === "'@x" && csvCell(null) === "" && csvCell({ a: 1 }) === '"{""a"":1}"');
 
     itdocs.smtp.sendWithAttachment = realSend;

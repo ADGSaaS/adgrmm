@@ -504,7 +504,7 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
             if (d.purchasedYearsAgo !== null) {
                 const purchased = new Date(now - d.purchasedYearsAgo * 365.25 * DAY);
                 const expires = d.warrantyMonths ? new Date(purchased.getTime() + d.warrantyMonths * 30.4375 * DAY) : null;
-                addT("assets", { id: uuid(), organization_id: organizationId, client_id: clientIds[d.customer], device_id: deviceId, name: d.host, kind: d.kind === "server" ? "server" : "workstation", manufacturer: d.model.split(" ")[0], model: d.model, serial_number: `DEMO-${d.host}`, location: d.site, purchase_date: purchased, expires_at: expires, source: "demo", details: {} });
+                addT("assets", { id: uuid(), organization_id: organizationId, client_id: clientIds[d.customer], site_id: siteIds.get(`${d.customer}/${d.site}`) ?? null, device_id: deviceId, name: d.host, kind: d.kind === "server" ? "server" : "workstation", manufacturer: d.model.split(" ")[0], model: d.model, serial_number: `DEMO-${d.host}`, location: d.site, purchase_date: purchased, expires_at: expires, source: "demo", details: {} });
             }
         }
 
@@ -518,7 +518,7 @@ export class DemoService implements OnModuleInit, OnModuleDestroy {
             [5, "Campus firewall", "network", "Fortinet", "FortiGate 80F", 3.2, "Main building", 90], [5, "Classroom projectors (12)", "other", "Epson", "PowerLite 1781W", 4.0, "Main building", -200], [5, "Web filter licence", "license", "Example Filter Co.", "Education 500", 1.0, null, 18],
         ];
         for (const [ci, name, kind, maker, model, years, location, expiresIn] of extraAssets) {
-            addT("assets", { id: uuid(), organization_id: organizationId, client_id: clientIds[ci], device_id: null, name, kind, manufacturer: maker, model, serial_number: `DEMO-${crypto.createHash("sha1").update(name + ci).digest("hex").slice(0, 8).toUpperCase()}`, location, purchase_date: new Date(now - years * 365.25 * DAY), expires_at: expiresIn === null ? null : new Date(now + expiresIn * DAY), source: "manual", details: {} });
+            addT("assets", { id: uuid(), organization_id: organizationId, client_id: clientIds[ci], site_id: (location ? siteIds.get(`${ci}/${location}`) : null) ?? null, device_id: null, name, kind, manufacturer: maker, model, serial_number: `DEMO-${crypto.createHash("sha1").update(name + ci).digest("hex").slice(0, 8).toUpperCase()}`, location, purchase_date: new Date(now - years * 365.25 * DAY), expires_at: expiresIn === null ? null : new Date(now + expiresIn * DAY), source: "manual", details: {} });
         }
 
         // More audit trail: sign-ins and changes by the technicians.

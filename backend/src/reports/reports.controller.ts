@@ -45,7 +45,11 @@ class RunQuery {
     @IsOptional() @Type(() => Number) @IsNumber() @Min(50) @Max(100) targetPercent?: number;
     @IsOptional() @IsString() @MaxLength(5) businessHoursOnly?: string;
     @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(365) slowDays?: number;
-    @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(50) maxLocalAdmins?: number;
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(365) maxLocalAdmins?: number;
+    /** Performance history: hours back from now (instead of dates), and the high and normal levels. */
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(8784) hours?: number;
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(50) @Max(100) highPercent?: number;
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(10) @Max(95) normalPercent?: number;
     @IsOptional() @IsIn(["json", "csv", "pdf"]) format?: string;
     /** Filter, sort, grouping and columns, as JSON. */
     @IsOptional() @IsString() @MaxLength(8000) view?: string;
@@ -69,6 +73,10 @@ class FullQuery {
     @IsOptional() @IsUUID("all") deviceId?: string;
     @IsOptional() @Matches(DATE) from?: string;
     @IsOptional() @Matches(DATE) to?: string;
+    /** Performance history section: hours back from now, and its levels. */
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(1) @Max(8784) hours?: number;
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(50) @Max(100) highPercent?: number;
+    @IsOptional() @Type(() => Number) @IsNumber() @Min(10) @Max(95) normalPercent?: number;
     /** pdf and xlsx download; summary is the scorecard and each section's headline numbers; json is everything. */
     @IsOptional() @IsIn(["pdf", "xlsx", "summary", "json"]) format?: string;
 }

@@ -1004,6 +1004,7 @@ model sites {
   created_at           DateTime               @default(now()) @db.Timestamptz(6)
   updated_at           DateTime               @default(now()) @db.Timestamptz(6)
   devices              devices[]
+  assets               assets[]
   endpoint_enrollments endpoint_enrollments[]
   site_enrollment_keys site_enrollment_keys[]
   clients              clients                @relation(fields: [client_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
@@ -1751,6 +1752,7 @@ model assets {
   organization_id    String        @db.Uuid
   client_id          String        @db.Uuid
   device_id          String?       @unique @db.Uuid
+  site_id            String?       @db.Uuid
   name               String
   kind               String        @default("other")
   manufacturer       String?
@@ -1769,9 +1771,11 @@ model assets {
   organizations      organizations @relation(fields: [organization_id], references: [id], onDelete: Cascade)
   clients            clients       @relation(fields: [client_id], references: [id], onDelete: Cascade)
   devices            devices?      @relation(fields: [device_id], references: [id])
+  sites              sites?        @relation(fields: [site_id], references: [id], onDelete: SetNull)
 
   @@index([client_id])
   @@index([expires_at])
+  @@index([site_id])
 }
 
 model entity_links {

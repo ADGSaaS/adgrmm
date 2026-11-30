@@ -8,7 +8,7 @@ const DEFAULT_RETENTION_DAYS = 14;
 const BATCH = 10_000;
 const MAX_BATCHES = 50;
 
-function retentionDays(): number {
+export function retentionDays(): number {
   const parsed = Number(process.env.CHECK_RUNS_RETENTION_DAYS);
   return Number.isFinite(parsed) && parsed >= 1 ? Math.floor(parsed) : DEFAULT_RETENTION_DAYS;
 }

@@ -169,6 +169,7 @@ export class CustomersService {
         s.name AS name,
         jsonb_build_object(
           'devices', (SELECT count(*)::int FROM public.devices d WHERE d.site_id = s.id),
+          'assets', (SELECT count(*)::int FROM public.assets a WHERE a.site_id = s.id),
           'tickets', (SELECT count(*)::int
             FROM public.tickets t
             JOIN public.devices d ON d.id = t.device_id
@@ -487,6 +488,11 @@ export class CustomersService {
     const devices = await this.prisma.devices.count({ where: { site_id: siteId } });
     if (devices > 0) {
       throw new ConflictException("Site has devices. Move/delete devices first.");
+    }
+    // Assets that are at the site (printers, firewalls ...) would silently lose their place; the person moves or removes them first.
+    const heldAssets = await this.prisma.assets.count({ where: { site_id: siteId } });
+    if (heldAssets > 0) {
+      throw new ConflictException(`Site has ${heldAssets} ${heldAssets === 1 ? "asset" : "assets"}. Move or delete the assets first.`);
     }
 
     try {

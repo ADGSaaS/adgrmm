@@ -7,6 +7,7 @@ import * as React from "react";
 import { ChevronDown, ChevronRight, MapPin } from "lucide-react";
 import { useDashboard } from "@/app/(dashboard)/dashboard-context";
 import SiteDeviceTable from "@/components/customers/site-device-table";
+import { SiteAssets } from "@/components/customers/site-assets";
 import { fetchCustomerSites, fetchCustomers } from "@/lib/api";
 import { useDeviceCounts } from "@/lib/use-devices";
 
@@ -20,6 +21,9 @@ const NONE = "—";
 export function CustomerSitesView({ org, filtered, onSummary }: { org: string; /** Receives the "N devices in M sites" line for the page header (null while loading). */ onSummary?: (text: string | null) => void; /** Whether the page's status and OS filters are narrowing what is shown. */ filtered: boolean }) {
     const { deviceFilters, devicesVersion } = useDashboard();
     const [siteNames, setSiteNames] = React.useState<string[] | null>(null);
+    // the customer id and each site name's id, for the assets listed at a site
+    const [clientId, setClientId] = React.useState<string | null>(null);
+    const [siteIds, setSiteIds] = React.useState<Record<string, string>>({});
     const [siteError, setSiteError] = React.useState<string | null>(null);
     const [open, setOpen] = React.useState<Record<string, boolean>>({});
     const [tick, setTick] = React.useState(0);
@@ -43,7 +47,7 @@ export function CustomerSitesView({ org, filtered, onSummary }: { org: string; /
                     return;
                 }
                 const sites = await fetchCustomerSites(me.key ?? me.id);
-                if (!stale) setSiteNames(sites.map((s) => s.name));
+                if (!stale) { setSiteNames(sites.map((s) => s.name)); setSiteIds(Object.fromEntries(sites.map((s) => [s.name, s.id]))); setClientId(me.id); }
             } catch (e: any) {
                 if (!stale) {
                     setSiteError(e?.message || "Could not load this customer's sites.");
@@ -119,6 +123,7 @@ export function CustomerSitesView({ org, filtered, onSummary }: { org: string; /
                                         {filtered ? "No devices here match the filters." : "No devices at this site yet. They appear when endpoints check in."}
                                     </p>
                                 )}
+                                {clientId && (b.name === NO_SITE ? true : !!siteIds[b.name]) ? <SiteAssets clientId={clientId} siteId={b.name === NO_SITE ? "none" : siteIds[b.name]} /> : null}
                             </div>
                         ) : null}
                     </section>

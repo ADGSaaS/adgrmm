@@ -30,6 +30,12 @@ check("flagging a test device only changes the demo's own rows", v("POST", "/api
 // What a visitor may change, so the demo can be tried.
 for (const [m, u] of [["POST", "/api/tickets"], ["PATCH", "/api/tickets/1"], ["POST", "/api/tickets/1/reply"], ["POST", "/api/tickets/1/note"], ["POST", "/api/ticket-timers/1/start"], ["POST", "/api/customers"], ["PATCH", "/api/customers/acme"], ["POST", "/api/alerts/1/ack"], ["POST", "/api/alerts/1/resolve"], ["POST", "/api/tags"], ["PUT", "/api/tags/devices/abc"], ["POST", "/api/kb/articles"], ["POST", "/api/billing/time"], ["POST", "/api/billing/invoices"], ["POST", "/api/reports/views"], ["PATCH", "/api/devices/abc/site"], ["POST", "/api/bulk/devices/tags"], ["PATCH", "/api/users/me"], ["POST", "/api/auth/logout"]]) check(`may ${m} ${u}`, v(m, u) === "write-ok");
 
+// Assets at a site and the performance exports: reading and exporting are open, hand-entered assets can be changed, nothing that syncs or runs.
+for (const u of ["/api/docs/assets", "/api/docs/assets/export?siteId=none", "/api/devices/abc/performance/export?hours=168", "/api/reports/run/performance-history?deviceId=abc&hours=24&format=pdf"]) check(`read ${u}`, v("GET", u) === "pass");
+for (const [m, u] of [["POST", "/api/docs/assets"], ["PUT", "/api/docs/assets/1"], ["DELETE", "/api/docs/assets/1"], ["POST", "/api/customers/1/sites"]]) check(`may ${m} ${u}`, v(m, u) === "write-ok");
+check("no asset sync in the demo", v("POST", "/api/docs/assets/sync") === "refuse");
+check("the asset provider cannot be switched in the demo", v("PUT", "/api/assets/provider") === "refuse");
+
 // Tricks do not get round the rules.
 for (const [m, u] of [["GET", "/API/ADMIN/DATABASE"], ["GET", "/api/admin/%64atabase"], ["GET", "/api/admin//database"], ["GET", "/api/customers/..%2fadmin/system"], ["GET", "/api/admin/database/"], ["POST", "/API/PROVISIONING/ENROLLMENT-KEYS"], ["POST", "/api/Tickets/1/Attachments"]]) check(`trick ${m} ${u}`, v(m, u) === "refuse");
 

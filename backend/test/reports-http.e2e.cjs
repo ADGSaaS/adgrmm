@@ -50,7 +50,7 @@ function check(name, ok, extra) {
     // ---- the catalogue
     let res = await get("/api/reports/catalog");
     let body = await res.json();
-    check("the catalogue is served", res.status === 200 && body.items.length === 32, res.status);
+    check("the catalogue is served", res.status === 200 && body.items.length === 33, res.status);
     // The Reports page sends every report to this one route. All of them must run, not just the first eight.
     for (const def of body.items.filter((d) => d.key !== "alert-history" && d.key !== "remote-sessions")) {
         const r = await get(`/api/reports/run/${def.key}`);

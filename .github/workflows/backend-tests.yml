@@ -69,7 +69,7 @@ jobs:
           NODE_ENV=production SWAGGER=false DATABASE_SSL=false IMAP_POLL_ENABLED=false FRONTEND_ORIGINS=http://console.test node dist/main.js > /tmp/backend.log 2>&1 &
           for i in $(seq 1 60); do curl -sf "$BASE_URL/healthz" > /dev/null && break; sleep 1; done
           status=0
-          for test in test/security-lockdown.e2e.cjs test/customers-http.e2e.cjs test/policies-http.e2e.cjs test/limits-http.e2e.cjs test/access-http.e2e.cjs test/audit-events.e2e.cjs test/billing-http.e2e.cjs test/entitlements-http.e2e.cjs test/templates-http.e2e.cjs test/templates-engine-http.e2e.cjs test/tickets-http.e2e.cjs test/scripts-api-http.e2e.cjs; do
+          for test in test/security-lockdown.e2e.cjs test/customers-http.e2e.cjs test/policies-http.e2e.cjs test/limits-http.e2e.cjs test/access-http.e2e.cjs test/audit-events.e2e.cjs test/billing-http.e2e.cjs test/entitlements-http.e2e.cjs test/templates-http.e2e.cjs test/templates-engine-http.e2e.cjs test/tickets-http.e2e.cjs test/scripts-api-http.e2e.cjs test/assets-site-http.e2e.cjs test/assets-provider-http.e2e.cjs test/performance-history-http.e2e.cjs; do
             echo "== $test"
             node "$test" || status=1
           done

@@ -5,11 +5,19 @@ import { ClientAccessService, deviceWhereOf, type AccessScope } from "../reports
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
 import { Prisma } from "@prisma/client";
+import { isIP } from "node:net";
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { SmtpService } from "../smtp/smtp.service";
+import { csvCell } from "../assets/assets.service";
 
-export const ASSET_KINDS = ["computer", "server", "network", "printer", "mobile", "licence", "domain", "certificate", "other"] as const;
+/**
+ * What an asset can be. The first group can run an agent; everything after "mobile" is a thing that cannot (a firewall, a printer, a UPS ...)
+ * and is recorded by hand or from Network discovery and SNMP. "network" stays for assets saved before the specific types existed.
+ */
+export const ASSET_KINDS = ["computer", "server", "firewall", "router", "switch", "access_point", "network", "printer", "ups", "storage", "camera", "phone", "mobile", "licence", "domain", "certificate", "other"] as const;
+/** The types that never run an agent, so the list can filter on "no agent". */
+export const AGENTLESS_KINDS = ["firewall", "router", "switch", "access_point", "network", "printer", "ups", "storage", "camera", "phone"] as const;
 export const LINK_TYPES = ["ticket", "device", "asset"] as const;
 export type LinkType = (typeof LINK_TYPES)[number];
 
@@ -21,6 +29,11 @@ export type AssetInput = {
     model?: string | null;
     serialNumber?: string | null;
     location?: string | null;
+    /** The site of the customer the asset is at. Left out on a change, the site stays (unless the customer changes). null or "" clears it. */
+    siteId?: string | null;
+    ipAddress?: string | null;
+    macAddress?: string | null;
+    firmware?: string | null;
     purchaseDate?: string | null;
     expiresAt?: string | null;
     notes?: string | null;
@@ -29,6 +42,7 @@ export type AssetInput = {
 const SYNC_EVERY_MS = 60 * 60_000;
 const NOTICE_DAYS = [30, 7, 1];
 
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 const dateOnly = (value: Date | null | undefined) => (value ? value.toISOString().slice(0, 10) : null);
 
 function toDate(value: string | null | undefined): Date | null | undefined {
@@ -64,10 +78,12 @@ export class ItDocsService {
 
     /* ------------------------------ assets ------------------------------ */
 
-    private presentAsset(row: any) {
+    presentAsset(row: any) {
+        const details = (row.details && typeof row.details === "object" && !Array.isArray(row.details) ? row.details : {}) as Record<string, any>;
         return {
             id: row.id,
             client: row.clients ? { id: row.clients.id, name: row.clients.name } : { id: row.client_id, name: "" },
+            site: row.sites ? { id: row.sites.id, name: row.sites.name } : null,
             deviceId: row.device_id,
             name: row.name,
             kind: row.kind,
@@ -75,10 +91,13 @@ export class ItDocsService {
             model: row.model,
             serialNumber: row.serial_number,
             location: row.location,
+            ipAddress: typeof details.ip === "string" ? details.ip : null,
+            macAddress: typeof details.mac === "string" ? details.mac : null,
+            firmware: typeof details.firmware === "string" ? details.firmware : null,
             purchaseDate: dateOnly(row.purchase_date),
             expiresAt: dateOnly(row.expires_at),
             notes: row.notes,
-            details: row.details ?? {},
+            details,
             source: row.source,
             lastSyncedAt: row.last_synced_at,
         };
@@ -99,23 +118,65 @@ export class ItDocsService {
         if (scope && !scope.clients.includes(clientId)) throw new BadRequestException("That customer does not exist.");
     }
 
-    async listAssets(params: { clientId?: string; kind?: string; q?: string }, userId?: string | null) {
+    /** The site an asset is to sit at: none, or one of THIS customer's sites. A site of another customer is refused. */
+    private async resolveSite(clientId: string, siteId: string | null | undefined): Promise<string | null> {
+        if (siteId === null || siteId === undefined || siteId === "") return null;
+        const site = await this.prisma.sites.findFirst({ where: { id: siteId, client_id: clientId }, select: { id: true } });
+        if (!site) throw new BadRequestException("That site does not belong to that customer.");
+        return site.id;
+    }
+
+    async listAssets(params: { clientId?: string; siteId?: string; kind?: string; q?: string; agentless?: string }, userId?: string | null) {
         await this.assets.assertBuiltin();
         const q = params.q?.trim();
         const limit = await this.assetScope(userId);
+        const contains = (field: string) => ({ [field]: { contains: q, mode: "insensitive" as const } });
         const rows = await this.prisma.assets.findMany({
             where: {
                 AND: [limit.where],
                 organization_id: await this.orgId(),
                 ...(params.clientId ? { client_id: params.clientId } : {}),
+                // "none" is the assets that are at no site
+                ...(params.siteId === "none" ? { site_id: null } : params.siteId ? { site_id: params.siteId } : {}),
                 ...(params.kind ? { kind: params.kind } : {}),
-                ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { serial_number: { contains: q, mode: "insensitive" as const } }, { model: { contains: q, mode: "insensitive" as const } }] } : {}),
+                ...(params.agentless === "true" ? { device_id: null } : {}),
+                ...(q ? { OR: [contains("name"), contains("serial_number"), contains("model"), contains("manufacturer"), contains("location"), { details: { path: ["ip"], string_contains: q } }, { details: { path: ["mac"], string_contains: q.toUpperCase() } }] } : {}),
             },
             orderBy: [{ kind: "asc" }, { name: "asc" }],
             take: 2000,
-            include: { clients: { select: { id: true, name: true } } },
+            include: { clients: { select: { id: true, name: true } }, sites: { select: { id: true, name: true } } },
         });
         return { items: rows.map((r) => this.presentAsset(r)) };
+    }
+
+    /** The fields of an asset that live in its details: the address, the hardware address and the firmware. null means "remove it". */
+    private detailPatch(input: AssetInput): Record<string, string | null> {
+        const patch: Record<string, string | null> = {};
+        if (input.ipAddress !== undefined) {
+            const ip = (input.ipAddress ?? "").trim();
+            if (ip && !isIP(ip)) throw new BadRequestException("The IP address must look like 192.168.1.10 or fe80::1.");
+            patch.ip = ip || null;
+        }
+        if (input.macAddress !== undefined) {
+            const raw = (input.macAddress ?? "").trim();
+            if (raw) {
+                const hex = raw.replace(/[-:.]/g, "");
+                if (!/^[0-9a-fA-F]{12}$/.test(hex)) throw new BadRequestException("The MAC address must look like AA:BB:CC:DD:EE:FF.");
+                patch.mac = hex.toUpperCase().replace(/(..)(?=.)/g, "$1:");
+            } else patch.mac = null;
+        }
+        if (input.firmware !== undefined) {
+            const fw = (input.firmware ?? "").trim();
+            if (fw.length > 100) throw new BadRequestException("The firmware version is too long (100 characters at most).");
+            patch.firmware = fw || null;
+        }
+        return patch;
+    }
+
+    private mergeDetails(existing: unknown, patch: Record<string, string | null>): Prisma.InputJsonValue {
+        const out: Record<string, unknown> = existing && typeof existing === "object" && !Array.isArray(existing) ? { ...(existing as Record<string, unknown>) } : {};
+        for (const [k, v] of Object.entries(patch)) { if (v === null) delete out[k]; else out[k] = v; }
+        return out as Prisma.InputJsonValue;
     }
 
     private assetData(input: AssetInput) {
@@ -140,8 +201,10 @@ export class ItDocsService {
         const organizationId = await this.orgId();
         this.assertClientAllowed((await this.assetScope(userId)).scope, input.clientId);
         await this.requireClient(input.clientId, organizationId);
-        const row = await this.prisma.assets.create({ data: { ...this.assetData(input), organization_id: organizationId, client_id: input.clientId }, select: { id: true } });
-        return { id: row.id };
+        const siteId = await this.resolveSite(input.clientId, input.siteId);
+        const details = this.mergeDetails({}, this.detailPatch(input));
+        const row = await this.prisma.assets.create({ data: { ...this.assetData(input), details, organization_id: organizationId, client_id: input.clientId, site_id: siteId }, select: { id: true } });
+        return { id: row.id, siteId };
     }
 
     async updateAsset(id: string, input: AssetInput, userId?: string | null) {
@@ -151,6 +214,13 @@ export class ItDocsService {
         if (!existing) throw new NotFoundException("Not found");
         this.assertClientAllowed(limit.scope, input.clientId);
         await this.requireClient(input.clientId, existing.organization_id);
+        const clientChanged = input.clientId !== existing.client_id;
+        // An asset that comes from a device sits where the device sits: move the device to change its customer or site.
+        if (existing.device_id && (clientChanged || (input.siteId !== undefined && (input.siteId || null) !== existing.site_id))) {
+            throw new ConflictException("This record comes from a device with an agent. Move the device to change its customer or site.");
+        }
+        // Not sent: the site stays, unless the customer changed (then the old customer's site cannot stay). Sent: it must be this customer's.
+        const siteId = input.siteId === undefined ? (clientChanged ? null : existing.site_id) : await this.resolveSite(input.clientId, input.siteId);
         const data = this.assetData(input);
         const moved = dateOnly(existing.expires_at) !== dateOnly(data.expires_at);
         await this.prisma.assets.update({
@@ -158,11 +228,13 @@ export class ItDocsService {
             data: {
                 ...data,
                 client_id: input.clientId,
+                site_id: siteId,
+                details: this.mergeDetails(existing.details, this.detailPatch(input)),
                 // A new expiry date earns its notices again.
                 ...(moved ? { expiry_notice_days: null } : {}),
             },
         });
-        return { id };
+        return { id, siteId };
     }
 
     async deleteAsset(id: string, userId?: string | null) {
@@ -175,6 +247,18 @@ export class ItDocsService {
             this.prisma.assets.delete({ where: { id } }),
         ]);
         return { id, deleted: true };
+    }
+
+    /** The asset list (with the same filters) as a CSV, for a spreadsheet. A person limited to some customers gets only theirs. */
+    async exportAssets(params: { clientId?: string; siteId?: string; kind?: string; q?: string; agentless?: string }, userId?: string | null) {
+        const { items } = await this.listAssets(params, userId);
+        const cols: Array<[string, (a: ReturnType<ItDocsService["presentAsset"]>) => unknown]> = [
+            ["Customer", (a) => a.client.name], ["Site", (a) => a.site?.name ?? ""], ["Name", (a) => a.name], ["Type", (a) => a.kind], ["Manufacturer", (a) => a.manufacturer], ["Model", (a) => a.model],
+            ["Serial number", (a) => a.serialNumber], ["IP address", (a) => a.ipAddress], ["MAC address", (a) => a.macAddress], ["Firmware", (a) => a.firmware], ["Location", (a) => a.location],
+            ["Purchased", (a) => a.purchaseDate], ["Warranty or licence ends", (a) => a.expiresAt], ["Has an agent", (a) => (a.deviceId ? "yes" : "no")], ["Source", (a) => a.source], ["Notes", (a) => a.notes],
+        ];
+        const body = [cols.map((c) => csvCell(c[0])).join(","), ...items.map((a) => cols.map((c) => csvCell(c[1](a))).join(","))].join("\r\n") + "\r\n";
+        return { filename: `assets-${new Date().toISOString().slice(0, 10)}.csv`, body, count: items.length, truncated: items.length >= 2000 };
     }
 
     /**
@@ -191,12 +275,13 @@ export class ItDocsService {
                 alias: true,
                 serial_number: true,
                 operating_system: true,
+                site_id: true,
                 sites: { select: { client_id: true, clients: { select: { organization_id: true } } } },
                 agents: { select: { facts: true } },
             },
         });
-        const existing = await this.prisma.assets.findMany({ where: { device_id: { in: devices.map((d) => d.id) } }, select: { id: true, device_id: true } });
-        const byDevice = new Map(existing.map((a) => [a.device_id, a.id]));
+        const existing = await this.prisma.assets.findMany({ where: { device_id: { in: devices.map((d) => d.id) } }, select: { id: true, device_id: true, details: true } });
+        const byDevice = new Map(existing.map((a) => [a.device_id, a]));
 
         let created = 0;
         let updated = 0;
@@ -207,17 +292,16 @@ export class ItDocsService {
             const data = {
                 name: device.alias || device.hostname,
                 client_id: device.sites!.client_id,
+                // the asset sits where the device sits
+                site_id: device.site_id,
                 model: hw.model ?? hw.Model ?? null,
                 serial_number: device.serial_number ?? hw.serial ?? hw.Serial ?? null,
-                details: {
-                    os: os || null,
-                    cpu: hw.cpu ?? hw.Cpu ?? null,
-                    ram: hw.ram ?? hw.Ram ?? null,
-                } as Prisma.InputJsonValue,
+                // what the agent reports is overwritten; what a person added (address, firmware ...) is kept
+                details: { ...asRecord(byDevice.get(device.id)?.details), os: os || null, cpu: hw.cpu ?? hw.Cpu ?? null, ram: hw.ram ?? hw.Ram ?? null } as Prisma.InputJsonValue,
                 last_synced_at: new Date(),
                 updated_at: new Date(),
             };
-            const id = byDevice.get(device.id);
+            const id = byDevice.get(device.id)?.id;
             if (id) {
                 await this.prisma.assets.update({ where: { id }, data });
                 updated++;
