@@ -330,6 +330,10 @@ const RULES: Record<string, AuditRule> = {
     "PUT /api/admin/security-policies": { action: "security_policies.update", category: "settings", skip: true },
     "DELETE /api/admin/sessions/:id": { action: "admin.session.revoke", category: "user", skip: true },
     "POST /api/admin/sessions/user/:userId/revoke": { action: "admin.session.revoke_all", category: "user", skip: true },
+    "PUT /api/admin/agent-network": { action: "agent_network.update", category: "settings", skip: true },
+    "POST /api/admin/agent-network/allow": { action: "agent_network.address_added", category: "settings", skip: true },
+    "POST /api/admin/agent-network/preview": { action: "agent_network.preview", category: "settings", skip: true },
+    "POST /api/admin/agent-network/test": { action: "agent_network.test", category: "settings", skip: true },
     "PUT /api/admin/agent-settings": { action: "agents.settings.update", category: "settings", skip: true },
     // Staged agent rollout: each records its own event with the versions and the ring counts.
     "POST /api/admin/agent-releases/promote": { action: "agents.release.promote", category: "settings", skip: true },

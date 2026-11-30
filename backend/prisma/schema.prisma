@@ -2987,3 +2987,42 @@ model device_secret_state {
   laps_trigger          String?
   laps_rotate_due_at    DateTime? @db.Timestamptz(6)
 }
+
+/// Administration > Security: which networks agents may reach the server from, and whose forwarded-address headers are believed.
+model agent_network_policy {
+  organization_id   String   @id @db.Uuid
+  mode              String   @default("off")
+  allowlist         String   @default("")
+  proxy_mode        String   @default("legacy")
+  trusted_proxies   String   @default("")
+  cloudflare_header Boolean  @default(false)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_by        String?  @db.Uuid
+}
+
+/// Recent agent requests refused (or, in log-only mode, that would have been) because of the address they came from.
+model agent_network_refusals {
+  id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String   @db.Uuid
+  first_at        DateTime @default(now()) @db.Timestamptz(6)
+  last_at         DateTime @default(now()) @db.Timestamptz(6)
+  address         String
+  family          String
+  method          String?
+  path            String?
+  device_id       String?  @db.Uuid
+  device_name     String?
+  reason          String
+  enforced        Boolean  @default(false)
+  count           Int      @default(1)
+
+  @@index([organization_id, last_at(sort: Desc)], map: "agent_network_refusals_recent_idx")
+}
+
+/// The address each agent last reached the server from.
+model agent_network_seen {
+  agent_id     String   @id @db.Uuid
+  device_id    String?  @db.Uuid
+  address      String
+  last_seen_at DateTime @default(now()) @db.Timestamptz(6)
+}

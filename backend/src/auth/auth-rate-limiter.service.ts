@@ -1,6 +1,7 @@
 // backend/src/auth/auth-rate-limiter.service.ts
 import { HttpException, HttpStatus, Injectable } from "@nestjs/common";
 import type { Request } from "express";
+import { clientAddress } from "../common/client-ip";
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_ACCOUNT_FAILURES = 10;
@@ -17,16 +18,9 @@ type Entry = { count: number; resetAt: number };
 export class AuthRateLimiter {
     private readonly entries = new Map<string, Entry>();
 
-    /**
-     * The firewall only admits the proxy, so forwarded headers come from our
-     * own Cloudflare and Nginx chain rather than directly from clients.
-     */
+    /** Which address a request came from, under the trusted-proxy setting (see common/client-ip.ts). */
     clientIp(req: Request): string {
-        const cf = req.headers["cf-connecting-ip"];
-        if (typeof cf === "string" && cf.trim()) return cf.trim();
-        const forwarded = req.headers["x-forwarded-for"];
-        if (typeof forwarded === "string" && forwarded.trim()) return forwarded.split(",")[0].trim();
-        return req.socket?.remoteAddress ?? "unknown";
+        return clientAddress(req) ?? req.socket?.remoteAddress ?? "unknown";
     }
 
     assertAllowed(ip: string, account?: string): void {

@@ -1,5 +1,5 @@
 // backend/src/audit/audit.util.ts
-import { isIP } from "node:net";
+import { clientAddress } from "../common/client-ip";
 
 const MAX_STRING = 500;
 const MAX_ARRAY = 200;
@@ -55,20 +55,9 @@ export function pickFields(body: unknown, fields: readonly string[] | undefined)
     return out;
 }
 
-/** Same order as the sign-in rate limiter: the firewall only admits our own proxies. */
+/** The client address under the trusted-proxy setting (common/client-ip.ts); the same answer the sign-in rate limiter uses. */
 export function clientIpOf(req: { headers?: Record<string, unknown>; socket?: { remoteAddress?: string } }): string | null {
-    const header = (name: string) => {
-        const value = req.headers?.[name];
-        return typeof value === "string" ? value : "";
-    };
-    const candidates = [
-        header("cf-connecting-ip").trim(),
-        (header("x-forwarded-for").split(",")[0] ?? "").trim(),
-        req.socket?.remoteAddress ?? "",
-    ];
-    const ip = candidates.find((candidate) => isIP(candidate));
-    // Node reports IPv4 clients on a dual-stack socket as ::ffff:1.2.3.4.
-    return ip ? ip.replace(/^::ffff:(?=\d+\.)/i, "") : null;
+    return clientAddress(req);
 }
 
 /** Spreadsheets run a cell that starts with one of these, so it is forced to be plain text. */
