@@ -1,6 +1,7 @@
 // backend/src/automation/scripts.service.ts
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Interval } from "@nestjs/schedule";
+import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
@@ -355,14 +356,20 @@ export class ScriptsService {
         return env;
     }
 
+    /**
+     * `extra` is for the callers that are not the plain "run a saved script" button: the public API (an API key id, and a time limit of its own)
+     * and the editor's test run (an unsaved draft, which has no id and is labelled in history).
+     */
     private async runOnDevices(
-        script: { id: string; name: string; script: string | null; configuration: unknown },
+        script: { id: string | null; name: string; script: string | null; configuration: unknown },
         deviceIds: string[],
         supplied: Record<string, string>,
         userId: string | null,
         scheduleId: string | null,
+        extra: { apiKeyId?: string; timeoutSec?: number; kind?: "test"; draftHash?: boolean } = {},
     ) {
         const config = configOf(script.configuration);
+        if (extra.timeoutSec) config.timeoutSec = extra.timeoutSec;
         const env = this.environment(config, supplied);
 
         const devices = await this.prisma.devices.findMany({
@@ -370,7 +377,7 @@ export class ScriptsService {
             select: { id: true, hostname: true, operating_system: true, agents: { select: { id: true, facts: true } } },
         });
 
-        const started: Array<{ deviceId: string; jobId: string }> = [];
+        const started: Array<{ deviceId: string; jobId: string; runId: string; draftHash?: string }> = [];
         const skipped: Array<{ deviceId: string; name: string; reason: string }> = [];
 
         for (const device of devices) {
@@ -401,7 +408,10 @@ export class ScriptsService {
                 env,
                 timeoutSec: config.timeoutSec,
             });
-            await this.prisma.script_runs.create({
+            // what actually ran, fingerprinted, so a test run in history can be tied to the exact text that was sent
+            const draftHash = extra.kind === "test" ? createHash("sha256").update(`${runLanguage}
+${runText}`).digest("hex") : undefined;
+            const run = await this.prisma.script_runs.create({
                 data: {
                     automation_id: script.id,
                     script_name: script.name,
@@ -409,12 +419,34 @@ export class ScriptsService {
                     device_id: device.id,
                     schedule_id: scheduleId,
                     triggered_by: userId,
+                    ...(extra.apiKeyId ? { api_key_id: extra.apiKeyId } : {}),
+                    ...(extra.kind ? { kind: extra.kind } : {}),
+                    ...(draftHash ? { draft_hash: draftHash } : {}),
                 },
+                select: { id: true },
             });
-            started.push({ deviceId: device.id, jobId: job.id });
+            started.push({ deviceId: device.id, jobId: job.id, runId: run.id, ...(draftHash ? { draftHash } : {}) });
         }
 
         return { started, skipped };
+    }
+
+    /** The public API's run: one saved script on devices already checked by the caller, with its own key id and an optional time limit. */
+    async runForApi(id: string, deviceIds: string[], supplied: Record<string, string>, userId: string | null, apiKeyId: string, timeoutSec?: number) {
+        const script = await this.prisma.automations.findUnique({ where: { id } });
+        if (!script) throw new NotFoundException("Script not found");
+        return this.runOnDevices(script, deviceIds, supplied, userId, null, { apiKeyId, timeoutSec });
+    }
+
+    /** The editor's draft: validated like a save would be, run once on one device, and never stored as a script. */
+    async runDraft(input: ScriptInput, deviceId: string, supplied: Record<string, string>, userId: string | null, timeoutSec: number) {
+        const config = this.validate(input);
+        // checked again here, next to the code that starts the job, so no caller can reach a non-test device through this method
+        const target = await this.prisma.devices.findUnique({ where: { id: deviceId }, select: { is_test_device: true } });
+        if (!target) throw new NotFoundException("Device not found");
+        if (!target.is_test_device) throw new ForbiddenException("That device is not flagged as a test device.");
+        const draft = { id: null, name: `Test run: ${input.name?.trim() || "unsaved script"}`.slice(0, 200), script: input.script, configuration: { ...config, timeoutSec } };
+        return this.runOnDevices(draft, [deviceId], supplied ?? {}, userId, null, { kind: "test" });
     }
 
     async run(id: string, deviceIds: string[], supplied: Record<string, string>, userId: string | null) {
@@ -448,6 +480,8 @@ export class ScriptsService {
                 jobId: r.job_id,
                 scriptName: r.script_name,
                 scheduled: !!r.schedule_id,
+                kind: r.kind === "test" ? "test" : r.api_key_id ? "api" : r.schedule_id ? "scheduled" : "manual",
+                draftHash: r.draft_hash ?? null,
                 device: { id: r.devices.id, name: r.devices.alias || r.devices.hostname },
                 status: r.jobs.status,
                 createdAt: r.created_at,

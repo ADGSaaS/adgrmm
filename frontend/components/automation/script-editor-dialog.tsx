@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScriptPropertiesHint } from "@/components/script-properties-hint";
+import TestOnDevice from "@/components/automation/test-on-device";
 import { ScriptSnippetsDialog } from "@/components/script-snippets-dialog";
 import { toast } from "@/components/ui/use-toast";
 import { jfetch } from "@/lib/api";
@@ -338,6 +339,7 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
 
                 <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3">
                     {error ? <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{error}</p> : <span className="flex-1" />}
+                    <TestOnDevice draft={{ name: name.trim(), language, platform, script, linuxScript, macosScript, timeoutSec, parameters }} disabled={saving} />
                     <Button type="button" variant="outline" onClick={requestClose}>Cancel</Button>
                     <Button type="button" disabled={saving || (!!initial && !changed)} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
                 </div>

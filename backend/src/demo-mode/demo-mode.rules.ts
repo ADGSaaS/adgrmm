@@ -36,6 +36,9 @@ export const DENY_WRITE: RegExp[] = [
     /^\/api\/billing\/invoices\/[^/]+\/send(\/|$)/,
     /^\/api\/reports\/branding\/[^/]+\/logo(\/|$)/,
     /^\/api\/scripts\/(schedules|[^/]+\/run)(\/|$)/,
+    // a draft from the editor really runs on a device, and API keys are minted for callers outside the demo: both are visible but inert here
+    /^\/api\/scripts\/test-run(\/|$)/,
+    /^\/api\/users\/me\/api-keys(\/|$)/,
 ];
 
 /** Writes that only change rows in the demo's own database. */

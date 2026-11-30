@@ -128,6 +128,8 @@ export type Device = {
   updateRing?: "pilot" | "stable";
   /** The ring set on the device itself; null means it follows its customer. */
   updateRingOwn?: "pilot" | "stable" | null;
+  /** A device the script editor may test unsaved scripts on. */
+  isTestDevice?: boolean;
 
   facts?: Record<string, any> | null;
 };

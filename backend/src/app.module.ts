@@ -86,6 +86,7 @@ import { SnmpModule } from "./snmp/snmp.module";
 import { AssetsModule } from "./assets/assets.module";
 import { VaultModule } from "./vault/vault.module";
 import { DashboardModule } from "./dashboard/dashboard.module";
+import { ApiKeysModule } from "./api-keys/api-keys.module";
 @Module({
     imports: [
         ServeStaticModule.forRoot({
@@ -137,6 +138,7 @@ import { DashboardModule } from "./dashboard/dashboard.module";
         AssetsModule,
         VaultModule,
         DashboardModule,
+        ApiKeysModule,
         WebhooksModule,
         WebMonitorsModule,
         DeviceTrayModule,

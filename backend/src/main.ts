@@ -51,6 +51,9 @@ async function maybeSetupSwagger(app: INestApplication) {
         { type: "http", scheme: "bearer", bearerFormat: "JWT" },
         "bearer"
       )
+      // /api/v1 (see docs/API.md): an API key made under My account, API keys.
+      .addBearerAuth({ type: "http", scheme: "bearer", bearerFormat: "adg_k_..." }, "apikey")
+      .addApiKey({ type: "apiKey", in: "header", name: "x-api-key" }, "x-api-key")
       .build();
 
     const document = SwaggerModule.createDocument(app, config);

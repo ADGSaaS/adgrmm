@@ -604,6 +604,8 @@ model devices {
   alias                String?
   /// 'pilot' | 'stable'; null follows the customer's default_update_ring.
   update_ring          String?
+  is_test_device       Boolean                @default(false)
+  test_device_set_at   DateTime?              @db.Timestamptz(6)
   agents               agents?
   script_runs          script_runs[]
   alerts               alerts[]
@@ -1535,6 +1537,9 @@ model script_runs {
   device_id     String       @db.Uuid
   schedule_id   String?      @db.Uuid
   triggered_by  String?      @db.Uuid
+  kind          String?
+  draft_hash    String?
+  api_key_id    String?      @db.Uuid
   created_at    DateTime     @default(now()) @db.Timestamptz(6)
   automations   automations? @relation(fields: [automation_id], references: [id])
   jobs          jobs         @relation(fields: [job_id], references: [id], onDelete: Cascade)

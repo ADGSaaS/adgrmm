@@ -25,7 +25,8 @@ export type Picked = { id: string; name: string };
 type Action =
     | { kind: Exclude<BulkKind, "run-script" | "tags"> }
     | { kind: "tags"; remove: boolean }
-    | { kind: "software" };
+    | { kind: "software" }
+    | { kind: "test-device"; enabled: boolean };
 
 type UpdateRingChoice = "pilot" | "stable" | "inherit";
 
@@ -51,6 +52,7 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
     const [busy, setBusy] = React.useState(false);
     const [error, setError] = React.useState<string | null>(null);
     const [result, setResult] = React.useState<BulkResult | null>(null);
+    const [testResult, setTestResult] = React.useState<{ updated: number } | null>(null);
     const [softwareResult, setSoftwareResult] = React.useState<{ queued: number; skipped: Array<{ deviceId: string; reason?: string }> } | null>(null);
 
     // options
@@ -92,6 +94,7 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
     const title =
         kind === "tags" ? `${action.kind === "tags" && action.remove ? "Remove a tag from" : "Add a tag to"} ${items.length} devices`
             : kind === "software" ? `Install or remove software on ${items.length} devices`
+                : kind === "test-device" ? `${action.kind === "test-device" && action.enabled ? "Flag" : "Unflag"} ${items.length} ${items.length === 1 ? "device" : "devices"} as test devices`
                 : `${BULK_LABEL[kind as BulkKind]}: ${items.length} ${items.length === 1 ? "device" : "devices"}`;
 
     const submit = async () => {
@@ -99,6 +102,15 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
         setError(null);
         const deviceIds = items.map((i) => i.id);
         try {
+            if (kind === "test-device") {
+                let updated = 0;
+                for (let i = 0; i < deviceIds.length; i += 200) {
+                    const r = await jfetch<{ updated: number }>("/api/scripts/test-devices", { method: "POST", body: { deviceIds: deviceIds.slice(i, i + 200), enabled: action.kind === "test-device" && action.enabled } });
+                    updated += r.updated;
+                }
+                setTestResult({ updated });
+                return;
+            }
             if (kind === "software") {
                 let queued = 0;
                 const skipped: Array<{ deviceId: string; reason?: string }> = [];
@@ -125,7 +137,7 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
         }
     };
 
-    const done = !!result || !!softwareResult;
+    const done = !!result || !!softwareResult || !!testResult;
 
     return (
         <Dialog open onOpenChange={(o) => !o && onClose()}>
@@ -207,6 +219,13 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
                                 <p className="text-xs text-muted-foreground">Pilot devices are offered a new agent build first, as a test. Everyone gets it only when it is promoted under Administration, Agents &amp; endpoints, Releases. Devices that already have this ring are skipped.</p>
                             </div>
                         ) : null}
+                        {kind === "test-device" ? (
+                            <p className="text-sm text-muted-foreground">
+                                {action.kind === "test-device" && action.enabled
+                                    ? "Test devices are the only machines the script editor's Test on device may run an unsaved script on. Flag machines you can afford to break, not production ones."
+                                    : "These devices will no longer accept test runs from the script editor."}
+                            </p>
+                        ) : null}
                         {kind === "software" ? (
                             <div className="grid gap-2 text-sm">
                                 <label className="grid gap-1">Program from the software library
@@ -235,6 +254,7 @@ function ActionDialog({ action, items, onClose }: { action: Action; items: Picke
                         <p className="text-xs text-muted-foreground">Kept under <Link className="underline" href={`/automation?tab=bulk&batch=${result.batchId}`}>Automation, Bulk actions</Link>.</p>
                     </div>
                 ) : null}
+                {testResult ? <p className="text-sm"><strong>{testResult.updated}</strong> {testResult.updated === 1 ? "device was" : "devices were"} changed. The rest already had that setting, or you cannot see them.</p> : null}
                 {softwareResult ? (
                     <div className="space-y-2 text-sm">
                         <p><strong>{softwareResult.queued}</strong> queued{softwareResult.skipped.length ? `, ${softwareResult.skipped.length} could not be queued` : ""}. Each device does it the next time it checks in.</p>
@@ -306,6 +326,8 @@ export default function DeviceBulkBar({ selected, total, onSelectAllMatching, on
         { label: "Rotate local admin password…", action: { kind: "rotate-laps-password" }, show: can(["devices.read", "devices.secrets.manage"]), danger: true },
         { label: "Install or remove software…", action: { kind: "software" }, show: can("software.install"), sep: true },
         { label: "Set update ring…", action: { kind: "set-ring" }, show: can(["devices.write", "agents.release.manage"]), sep: true },
+        { label: "Flag as test device…", action: { kind: "test-device", enabled: true }, show: can("scripts.test.manage") },
+        { label: "Remove test device flag…", action: { kind: "test-device", enabled: false }, show: can("scripts.test.manage") },
         { label: "Move to site…", action: { kind: "move-site" }, show: can("devices.write") },
         { label: "Add tag…", action: { kind: "tags", remove: false }, show: can("devices.write") },
         { label: "Remove tag…", action: { kind: "tags", remove: true }, show: can("devices.write") },
