@@ -3,9 +3,14 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
-import TicketsTable, { Ticket } from "@/components/tickets-table";
+import TicketsTable, { Ticket, type InlinePatch } from "@/components/tickets-table";
+import TicketFilterPanel from "@/components/tickets/ticket-filter-panel";
+import TicketViewsBar, { useTicketViews } from "@/components/tickets/ticket-views-bar";
+import { toast } from "@/components/ui/use-toast";
+import { jfetch } from "@/lib/api";
+import { EMPTY_FILTERS, activeFilterCount, filtersToQuery, filtersToView, messageOf, viewToFilters, type TicketFilters, type ViewFilters } from "@/lib/ticket-filters";
 import { Input } from "@/components/ui/input";
-import { Plus } from "lucide-react";
+import { Plus, SlidersHorizontal } from "lucide-react";
 import { FilterSelect, ListToolbar, SearchField, SegmentedTabs } from "@/components/list-controls";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,8 +42,13 @@ export default function TicketsPage() {
   const [loading, setLoading] = React.useState(true);
 
   const [q, setQ] = React.useState("");
-  const [statusTab, setStatusTab] = React.useState("all");
-  const [priority, setPriority] = React.useState("all");
+  // Status, priority, assignee, customer, tags, dates and escalation. A saved view is exactly a set of these.
+  const [flt, setFlt] = React.useState<TicketFilters>(EMPTY_FILTERS);
+  const [panelOpen, setPanelOpen] = React.useState(false);
+  const [reloadTick, setReloadTick] = React.useState(0);
+  const [activeView, setActiveView] = React.useState<{ id: string | null; name: string } | null>(null);
+  const savedViews = useTicketViews();
+  const statusTab = flt.statuses.length === 0 ? "all" : flt.statuses.length === 1 ? flt.statuses[0] : "several";
 
   // Modals
   const [newOpen, setNewOpen] = React.useState(false);
@@ -62,7 +72,8 @@ export default function TicketsPage() {
   // Queue, whose tickets and SLA state: asked of the server, which counts them and looks through all tickets.
   const sd = useServiceDeskFilters();
   const [ntQueue, setNtQueue] = React.useState("");
-  const relQuery = (sd.qs ? `&${sd.qs}` : "") + (deviceFilter ? `&deviceId=${encodeURIComponent(deviceFilter.id)}` : "") + (contactFilter ? `&contactId=${encodeURIComponent(contactFilter.id)}` : "");
+  const fq = filtersToQuery(flt, sd.view);
+  const relQuery = (sd.qs ? `&${sd.qs}` : "") + (fq ? `&${fq}` : "") + (deviceFilter ? `&deviceId=${encodeURIComponent(deviceFilter.id)}` : "") + (contactFilter ? `&contactId=${encodeURIComponent(contactFilter.id)}` : "");
   const fieldDefs = useTicketFieldDefs();
   const [ntFields, setNtFields] = React.useState<FieldValues>({});
   const [ntTried, setNtTried] = React.useState(false);
@@ -87,6 +98,30 @@ export default function TicketsPage() {
   }
   const [ntError, setNtError] = React.useState<string | null>(null);
   const ntProblems = ntTried ? fieldProblems(fieldDefs, ntFields) : {};
+
+  /** Puts a saved view's filters on the screen: the ones of this page, the Whose tickets tabs, the queue, the SLA and the search. */
+  const applyView = React.useCallback((v: { id: string | null; name: string; filters: ViewFilters }) => {
+    const f = v.filters ?? {};
+    setFlt(viewToFilters(f));
+    sd.setView(f.assignee === "me" ? "mine" : f.assignee === "unassigned" ? "unassigned" : "all");
+    sd.setQueue(f.queueId ?? "all");
+    sd.setSla(f.sla ?? "any");
+    setQ(f.search ?? "");
+    setActiveView({ id: v.id, name: v.name });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  // "My default" view: applied once each time this screen opens, unless a link from another page already narrowed the list.
+  const defaultApplied = React.useRef(false);
+  React.useEffect(() => {
+    if (defaultApplied.current || !savedViews.loaded) return;
+    defaultApplied.current = true;
+    const sp = new URLSearchParams(window.location.search);
+    if (["deviceId", "contactId", "new", "view", "sla"].some((k) => sp.has(k))) return;
+    const def = savedViews.views.find((v) => v.id === savedViews.defaultId);
+    if (def) applyView({ id: def.id, name: def.name, filters: def.filters });
+  }, [savedViews.loaded, savedViews.views, savedViews.defaultId, applyView]);
+  const currentView = React.useCallback(() => filtersToView(flt, { whose: sd.view, queue: sd.queue, sla: sd.sla, search: q }), [flt, sd.view, sd.queue, sd.sla, q]);
+  const filterCount = activeFilterCount(flt);
 
   // Links from other pages: a device's "Create ticket" opens the form filled in (customer, device, "Issue on HOSTNAME");
   // a device's or a contact's ticket list narrows this list.
@@ -171,7 +206,7 @@ export default function TicketsPage() {
       cancel = true;
       clearInterval(timer);
     };
-  }, [relQuery]);
+  }, [relQuery, reloadTick]);
 
   // Searching asks the server, so words inside replies and private notes are found too, in tickets of any age.
   const [searchHits, setSearchHits] = React.useState<Ticket[] | null>(null);
@@ -208,8 +243,7 @@ export default function TicketsPage() {
     const serverMatched = needle.length >= 2 && searchHits !== null && cfHits === null;
     const base = ((cfHits ?? (serverMatched ? searchHits : all)) as any[]).filter(
       (t) =>
-        (statusTab === "all" || String(t?.status ?? "").toLowerCase() === statusTab) &&
-        (priority === "all" || String(t?.priority ?? "").toLowerCase() === priority),
+        flt.statuses.length === 0 || flt.statuses.includes(String(t?.status ?? "").toLowerCase()),
     );
     if (!needle || serverMatched) return base;
 
@@ -228,7 +262,22 @@ export default function TicketsPage() {
         priority.includes(needle)
       );
     });
-  }, [all, q, statusTab, priority, searchHits, cfHits]);
+  }, [all, q, flt.statuses, searchHits, cfHits]);
+
+  /** Priority or assignee changed from a row: the list shows it at once, and goes back to what it was when the server refuses. */
+  const inlineEdit = React.useCallback(async (t: Ticket, patch: InlinePatch) => {
+    const before = { priority: t.priority, assigneeUserId: t.assigneeUserId ?? null };
+    const apply = (v: { priority?: string | null; assigneeUserId?: string | null }) =>
+      setAll((cur) => cur.map((x) => (x.id === t.id ? { ...x, ...(v.priority !== undefined ? { priority: v.priority } : {}), ...(v.assigneeUserId !== undefined ? { assigneeUserId: v.assigneeUserId, assignedTo: null } : {}) } : x)));
+    apply(patch);
+    try {
+      await jfetch(`/api/tickets/${encodeURIComponent(t.id)}`, { method: "PATCH", body: patch });
+    } catch (e) {
+      apply({ ...(patch.priority !== undefined ? { priority: before.priority } : {}), ...(patch.assigneeUserId !== undefined ? { assigneeUserId: before.assigneeUserId } : {}) });
+      toast({ title: "The ticket was not changed", description: messageOf(e), variant: "destructive" });
+    }
+  }, []);
+  const reloadList = React.useCallback(() => setReloadTick((n) => n + 1), []);
 
   const btnBase =
     "font-semibold rounded-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 inline-flex items-center justify-center ring-offset-white dark:ring-offset-zinc-950";
@@ -345,7 +394,7 @@ export default function TicketsPage() {
       <SlaNotices />
 
       <ListToolbar
-        left={<SegmentedTabs label="Filter by status" value={statusTab} onChange={setStatusTab} items={TABS.map((t) => ({ key: t.key, label: t.label, count: counts[t.key] ?? 0 }))} />}
+        left={<SegmentedTabs label="Filter by status" value={statusTab} onChange={(k) => setFlt((f) => ({ ...f, statuses: k === "all" ? [] : [k] }))} items={TABS.map((t) => ({ key: t.key, label: t.label, count: counts[t.key] ?? 0 }))} />}
         right={
           <>
             {sd.controls}
@@ -362,19 +411,11 @@ export default function TicketsPage() {
                 Asked by {contactFilter.name} ✕
               </Button>
             ) : null}
-            <FilterSelect
-              label="Filter by priority"
-              value={priority}
-              onChange={setPriority}
-              options={[
-                { value: "all", label: "Any priority" },
-                { value: "urgent", label: "Urgent" },
-                { value: "high", label: "High" },
-                { value: "medium", label: "Medium" },
-                { value: "normal", label: "Normal" },
-                { value: "low", label: "Low" },
-              ]}
-            />
+            <Button type="button" variant={filterCount ? "secondary" : "outline"} className="h-10 gap-1.5" aria-expanded={panelOpen} aria-controls="ticket-filter-panel" onClick={() => setPanelOpen((o) => !o)}>
+              <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+              Filters{filterCount ? ` (${filterCount})` : ""}
+            </Button>
+            <TicketViewsBar views={savedViews.views} defaultId={savedViews.defaultId} current={currentView} activeId={activeView?.id ?? null} onApply={applyView} onChanged={savedViews.reload} />
             {fieldDefs.length > 0 ? (
               <>
                 <FilterSelect
@@ -409,7 +450,16 @@ export default function TicketsPage() {
         }
       />
 
-      <TicketsTable items={filtered} loading={loading} />
+      {panelOpen ? <TicketFilterPanel filters={flt} onChange={(f) => { setFlt(f); setActiveView(null); }} whose={sd.view} /> : null}
+      {activeView ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Showing the view</span>
+          <span className="rounded-full bg-primary/10 px-2.5 py-0.5 font-medium">{activeView.name}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => { setFlt(EMPTY_FILTERS); sd.setView("all"); sd.setQueue("all"); sd.setSla("any"); setQ(""); setActiveView(null); }}>Show everything</Button>
+        </div>
+      ) : null}
+
+      <TicketsTable items={filtered} loading={loading} onInlineEdit={inlineEdit} onEscalated={reloadList} />
 
       <Dialog open={newOpen} onOpenChange={setNewOpen}>
         <DialogContent className="max-h-[90vh] overflow-y-auto">

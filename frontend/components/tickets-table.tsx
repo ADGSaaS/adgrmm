@@ -10,6 +10,10 @@ import { SortHeader } from "@/components/sort-header";
 import { Pager, usePaged } from "@/components/pager";
 import SlaBadge from "@/components/tickets/sla-badge";
 import { dueSortValue } from "@/lib/service-desk";
+import { useMe } from "@/lib/use-me";
+import { hasPerm } from "@/lib/permissions";
+import { ArrowUpCircle } from "lucide-react";
+import { EscalateDialog, LevelBadge, useEscalationRights } from "@/components/tickets/escalation";
 
 function NewReplyPill() {
   return <span className="ml-2 inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-xs font-medium text-emerald-700 dark:text-emerald-300" title="The customer replied since you last opened this ticket">New reply</span>;
@@ -43,9 +47,24 @@ export type Ticket = {
   deviceNames?: string[];
   deviceCount?: number;
 
+  /** How far up the ladder the ticket has been escalated (1 = the first level) and what that level is called. */
+  escalationLevel?: number;
+  escalationLevelName?: string | null;
+
   // tolerate extra fields
   [k: string]: any;
 };
+
+/** The priorities a person can pick from a row. The database's "normal" is shown as medium. */
+const PRIORITY_PICK = [
+  { value: "low", label: "Low" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High" },
+  { value: "urgent", label: "Urgent" },
+];
+const normPriority = (p?: string | null) => (String(p ?? "").toLowerCase() === "normal" ? "medium" : String(p ?? "").toLowerCase());
+
+export type InlinePatch = { priority?: string; assigneeUserId?: string | null };
 
 /** In a search: the words around the match, and whose reply or note they were in. */
 function MatchLine({ match, wrap }: { match?: Ticket["match"]; wrap?: boolean }) {
@@ -79,6 +98,10 @@ type TicketsTableProps =
     showCustomer?: boolean;
     renderStatus?: Renderer;
     renderPriority?: Renderer;
+    /** Priority and assignee can be changed from the row. The page saves it (and takes it back when it fails). */
+    onInlineEdit?: (ticket: Ticket, patch: InlinePatch) => Promise<void>;
+    /** After a ticket was escalated from its row. */
+    onEscalated?: () => void;
   }
   | {
     items: { items?: Ticket[] } | { data?: Ticket[] } | unknown;
@@ -86,6 +109,8 @@ type TicketsTableProps =
     showCustomer?: boolean;
     renderStatus?: Renderer;
     renderPriority?: Renderer;
+    onInlineEdit?: (ticket: Ticket, patch: InlinePatch) => Promise<void>;
+    onEscalated?: () => void;
   };
 
 /** Normalize whatever we get into a Ticket[] */
@@ -203,11 +228,62 @@ function getAssigneeLabel(t: Ticket, usersMap: Record<string, string>): string |
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 5, high: 4, medium: 3, normal: 2, low: 1 };
 
+const selectCls = "h-8 max-w-[11rem] rounded-md border border-input bg-background px-1.5 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60";
+
 export default function TicketsTable(props: TicketsTableProps) {
-  const { loading, showCustomer, renderStatus, renderPriority } = props as any;
+  const { loading, showCustomer, renderStatus, renderPriority, onInlineEdit, onEscalated } = props as any as { loading?: boolean; showCustomer?: boolean; renderStatus?: Renderer; renderPriority?: Renderer; onInlineEdit?: (t: Ticket, p: InlinePatch) => Promise<void>; onEscalated?: () => void };
   const list = React.useMemo(() => toArray((props as any).items), [props]);
 
   const usersMap = useUsersMap();
+  const userOptions = React.useMemo(() => Object.entries(usersMap).map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)), [usersMap]);
+  const me = useMe();
+  const canEdit = !!onInlineEdit && hasPerm(me.permissions, "tickets.write");
+  const { summary: escSummary, canUp } = useEscalationRights();
+  const [saving, setSaving] = React.useState<Record<string, boolean>>({});
+  const [escalating, setEscalating] = React.useState<Ticket | null>(null);
+
+  /** Saves one change from a row. While it is saving that dropdown is locked; the page puts the old value back on failure. */
+  const edit = React.useCallback(async (t: Ticket, patch: InlinePatch) => {
+    if (!onInlineEdit) return;
+    const key = `${t.id}:${Object.keys(patch)[0]}`;
+    setSaving((s) => ({ ...s, [key]: true }));
+    try {
+      await onInlineEdit(t, patch);
+    } finally {
+      setSaving((s) => ({ ...s, [key]: false }));
+    }
+  }, [onInlineEdit]);
+
+  const priorityCell = (t: Ticket) =>
+    canEdit ? (
+      <select aria-label={`Priority of ticket ${ticketLabel(t)}`} className={selectCls} value={normPriority(t.priority)} disabled={!!saving[`${t.id}:priority`]} onChange={(e) => void edit(t, { priority: e.currentTarget.value })}>
+        {!PRIORITY_PICK.some((o) => o.value === normPriority(t.priority)) ? <option value={normPriority(t.priority)}>{t.priority ?? "None"}</option> : null}
+        {PRIORITY_PICK.map((o) => (<option key={o.value} value={o.value}>{o.label}</option>))}
+      </select>
+    ) : (
+      renderPriorityPill(t.priority)
+    );
+
+  const assigneeCell = (t: Ticket) => {
+    const id = getAssigneeId(t);
+    if (!canEdit) return <Person name={getAssigneeLabel(t, usersMap) ?? (id ? `User ${shortId(id)}` : null)} />;
+    return (
+      <select aria-label={`Assignee of ticket ${ticketLabel(t)}`} className={selectCls} value={id ?? ""} disabled={!!saving[`${t.id}:assigneeUserId`]} onChange={(e) => void edit(t, { assigneeUserId: e.currentTarget.value || null })}>
+        <option value="">Unassigned</option>
+        {id && !usersMap[id] ? <option value={id}>{`User ${shortId(id)}`}</option> : null}
+        {userOptions.map((u) => (<option key={u.id} value={u.id}>{u.label}</option>))}
+      </select>
+    );
+  };
+
+  /** The Escalate button of a row: only for those who may, on tickets that are not finished and can still go up. */
+  const canEscalate = (t: Ticket) => canUp && !["resolved", "closed"].includes(String(t.status).toLowerCase()) && (t.escalationLevel ?? 1) < escSummary.levels.length;
+  const escalateButton = (t: Ticket) =>
+    canEscalate(t) ? (
+      <button type="button" className="inline-flex h-8 items-center gap-1 rounded-md border border-input px-2 text-xs text-foreground hover:bg-accent focus:outline-none focus:ring-2 focus:ring-ring" aria-label={`Escalate ticket ${ticketLabel(t)}`} title="Escalate to the next level" onClick={() => setEscalating(t)}>
+        <ArrowUpCircle className="h-3.5 w-3.5" aria-hidden /> Escalate
+      </button>
+    ) : null;
 
   const renderStatusPill: Renderer =
     renderStatus ?? ((value?: string | null) => <StatusPill value={value?.toString()} />);
@@ -243,6 +319,7 @@ export default function TicketsTable(props: TicketsTableProps) {
               {row.original.title}
             </Link>
             {row.original.hasNewReply ? <NewReplyPill /> : null}
+            <LevelBadge level={row.original.escalationLevel} name={row.original.escalationLevelName} className="ml-2 align-middle" />
             <MatchLine match={row.original.match} />
             <DeviceLine names={row.original.deviceNames} count={row.original.deviceCount} />
           </div>
@@ -269,7 +346,7 @@ export default function TicketsTable(props: TicketsTableProps) {
         // High and urgent first when sorted descending.
         accessorFn: (t) => PRIORITY_RANK[String(t.priority ?? "").toLowerCase()] ?? 0,
         header: ({ column }) => <SortHeader column={column} label="Priority" />,
-        cell: ({ row }) => renderPriorityPill(row.original.priority),
+        cell: ({ row }) => priorityCell(row.original),
       },
       {
         id: "requester",
@@ -284,10 +361,7 @@ export default function TicketsTable(props: TicketsTableProps) {
         id: "assignee",
         accessorFn: (t) => (getAssigneeLabel(t, usersMap) ?? getAssigneeId(t) ?? "").toString().toLowerCase(),
         header: ({ column }) => <SortHeader column={column} label="Assignee" />,
-        cell: ({ row }) => {
-          const id = getAssigneeId(row.original);
-          return <Person name={getAssigneeLabel(row.original, usersMap) ?? (id ? `User ${shortId(id)}` : null)} />;
-        },
+        cell: ({ row }) => assigneeCell(row.original),
       },
       {
         id: "queue",
@@ -330,10 +404,18 @@ export default function TicketsTable(props: TicketsTableProps) {
         ),
       },
     );
+    if (canUp) {
+      cols.push({
+        id: "actions",
+        enableSorting: false,
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => escalateButton(row.original),
+      });
+    }
     return cols;
     // renderStatusPill / renderPriorityPill are rebuilt each render but only draw pills.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showCustomer, usersMap]);
+  }, [showCustomer, usersMap, canEdit, canUp, saving, escSummary]);
 
   // Phones and tablets: one card per ticket, paged the same way.
   const cards = usePaged(list, "tickets-cards", 25);
@@ -351,7 +433,7 @@ export default function TicketsTable(props: TicketsTableProps) {
             const requester = t.requesterName ?? t.requesterEmail;
             return (
               <li key={t.id}>
-                <Link href={`/tickets/${t.id}`} className="block space-y-2 p-4 hover:bg-accent/50">
+                <Link href={`/tickets/${t.id}`} className="block space-y-2 p-4 pb-2 hover:bg-accent/50">
                   <div className="flex items-start justify-between gap-3">
                     <span className={`min-w-0 break-words text-sm ${t.hasNewReply ? "font-semibold" : "font-medium"}`}>{t.title}{t.hasNewReply ? <NewReplyPill /> : null}</span>
                     <span className="shrink-0 font-mono text-xs text-muted-foreground">{ticketLabel(t)}</span>
@@ -361,6 +443,7 @@ export default function TicketsTable(props: TicketsTableProps) {
                   <div className="flex flex-wrap items-center gap-2">
                     {renderStatusPill(t.status)}
                     {renderPriorityPill(t.priority)}
+                    <LevelBadge level={t.escalationLevel} name={t.escalationLevelName} />
                   </div>
                   <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                     {showCustomer && t.customerId ? (<><dt>Customer</dt><dd className="truncate">{t.customerId}</dd></>) : null}
@@ -370,6 +453,17 @@ export default function TicketsTable(props: TicketsTableProps) {
                     {t.updatedAt ? (<><dt>Updated</dt><dd className="truncate">{ago(t.updatedAt)}</dd></>) : null}
                   </dl>
                 </Link>
+                {canEdit || canEscalate(t) ? (
+                  <div className="flex flex-wrap items-center gap-2 px-4 pb-4">
+                    {canEdit ? (
+                      <>
+                        {priorityCell(t)}
+                        {assigneeCell(t)}
+                      </>
+                    ) : null}
+                    {escalateButton(t)}
+                  </div>
+                ) : null}
               </li>
             );
           })}
@@ -395,6 +489,19 @@ export default function TicketsTable(props: TicketsTableProps) {
           defaultPageSize={25}
         />
       </div>
+
+      {escalating ? (
+        <EscalateDialog
+          open
+          onOpenChange={(o) => { if (!o) setEscalating(null); }}
+          ticketId={escalating.id}
+          ticketTitle={escalating.title}
+          direction="up"
+          level={escalating.escalationLevel ?? 1}
+          summary={escSummary}
+          onDone={() => { setEscalating(null); onEscalated?.(); }}
+        />
+      ) : null}
     </div>
   );
 }
