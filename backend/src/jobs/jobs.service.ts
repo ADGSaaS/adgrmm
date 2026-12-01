@@ -1,5 +1,5 @@
 // backend/src/jobs/jobs.service.ts
-import { applyAgentProperties, referencedCustomFields, referencedProperties, type ScriptLanguage } from "./script-properties";
+import { applyAgentProperties, onlyAVariableProblem, referencedCustomFields, referencedProperties, type ScriptLanguage } from "./script-properties";
 import {
   Injectable,
   NotFoundException,
@@ -239,9 +239,13 @@ export class JobsService {
     return { used: true as const, ok: filled.ok, scriptText: filled.scriptText, problems: filled.ok ? [] : filled.problems, envNames: Object.keys(filled.env).sort() };
   }
 
-  async createRunScriptJob(input: RunScriptInput) {
-    if (!input?.language) throw new BadRequestException("language is required");
-    if (!input?.scriptText?.trim()) throw new BadRequestException("scriptText is required");
+  /**
+   * Fills in {{agent.*}} and {{customer.*}} for the device a script is for. createRunScriptJob does this for every script; a caller that
+   * wraps the script inside another one (cmd) fills the inner script first.
+   */
+  async prepareScript(input: AgentSelector & { language: "powershell" | "bash" | "cmd"; scriptText: string; env?: Record<string, string> }) {
+    const bare = onlyAVariableProblem(input.scriptText);
+    if (bare) throw new BadRequestException(bare);
 
     // {{agent.hostname}} and the like are filled in for this device, or the script is stopped and says why.
     let scriptText = input.scriptText;
@@ -257,6 +261,14 @@ export class JobsService {
         if (!filled.ok) this.logger.warn(`Script for agent ${agentId} not run: ${filled.problems.join(" ")}`);
       }
     }
+    return { scriptText, env };
+  }
+
+  async createRunScriptJob(input: RunScriptInput) {
+    if (!input?.language) throw new BadRequestException("language is required");
+    if (!input?.scriptText?.trim()) throw new BadRequestException("scriptText is required");
+
+    const { scriptText, env } = await this.prepareScript(input);
 
     const payload = {
       language: input.language,
