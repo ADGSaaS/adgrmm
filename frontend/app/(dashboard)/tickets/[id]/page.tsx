@@ -15,6 +15,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { StatusPill, PriorityPill } from "@/components/pills";
+import { ExternalLink } from "lucide-react";
 import {
     Dialog,
     DialogContent,
@@ -460,13 +461,13 @@ function ListPanel({
     className?: string;
 }) {
     return (
-        <SectionCard className={cn("flex flex-col min-h-0 overflow-hidden", className)}>
+        <SectionCard className={cn("flex min-w-0 flex-col", className)}>
             <div className="mb-3 flex items-center justify-between shrink-0">
                 <h2 className="text-base font-semibold text-foreground">{title}</h2>
                 <span className="text-xs text-muted-foreground">{count} item(s)</span>
             </div>
 
-            <div className="flex-1 min-h-0 overflow-auto pr-2 [scrollbar-gutter:stable]">
+            <div className="min-w-0 overflow-x-auto">
                 <ol className="space-y-4">
                     {items.map((a) => (
                         <ActivityCard key={a.id} a={a} />
@@ -486,9 +487,9 @@ function TicketHistoryPanel({ history, className }: { history: HistoryItem[]; cl
     );
 
     return (
-        <SectionCard className={cn("flex flex-col min-h-0 overflow-hidden", className)}>
+        <SectionCard className={cn("flex min-w-0 flex-col", className)}>
             <h3 className="mb-3 text-base font-semibold text-foreground shrink-0">Ticket History</h3>
-            <div className="flex-1 min-h-0 overflow-auto pr-2 [scrollbar-gutter:stable]">
+            <div className="min-w-0 overflow-x-auto">
                 <ul className="space-y-2 text-sm">
                     {sorted.map((h, i) => (
                         <li key={`${h.at}-${i}`}>
@@ -635,8 +636,12 @@ export default function TicketDetailPage() {
 
     /** The conversation in a window of its own, to keep beside the work. The same window is reused for the same ticket. */
     const openPopout = () => {
-        const w = window.open(`/tickets/${encodeURIComponent(id)}/popout`, `adg-ticket-${id}`, "popup=yes,width=560,height=760,resizable=yes,scrollbars=yes");
-        w?.focus();
+        const url = `/tickets/${encodeURIComponent(id)}/popout`;
+        // A phone has no windows to size: it opens a new tab. If the browser blocks that, the same tab goes there (it has a Back to ticket button).
+        const phone = window.matchMedia("(max-width: 767px)").matches;
+        const w = phone ? window.open(url, `adg-ticket-${id}`) : window.open(url, `adg-ticket-${id}`, "popup=yes,width=560,height=760,resizable=yes,scrollbars=yes");
+        if (w) w.focus();
+        else router.push(url);
     };
 
     const markResolved = () => {
@@ -664,7 +669,7 @@ export default function TicketDetailPage() {
     ];
 
     return (
-        <div className="page-frame h-[100dvh] bg-transparent text-foreground overflow-hidden flex flex-col p-4 sm:p-6 lg:px-8">
+        <div className="page-frame flex min-h-dvh flex-col bg-transparent p-4 text-foreground sm:p-6 lg:h-[100dvh] lg:overflow-hidden lg:px-8">
             <header className="mb-4 sm:mb-5 flex items-center justify-between shrink-0 gap-3">
                 <div className="flex items-center gap-2 text-sm text-muted-foreground min-w-0">
                     <Link href="/tickets" className="hover:underline underline-offset-2 shrink-0">
@@ -703,7 +708,7 @@ export default function TicketDetailPage() {
                 </div>
             ) : null}
 
-            <div className="flex-1 min-h-0 overflow-hidden">
+            <div className="flex-1 lg:min-h-0 lg:overflow-hidden">
                 {loading && <SectionCard className="text-sm text-foreground/80">Loading…</SectionCard>}
 
                 {error && <SectionCard className="text-sm border-red-700/30 bg-red-900/10 text-red-600 dark:text-red-300">{error}</SectionCard>}
@@ -908,12 +913,12 @@ export default function TicketDetailPage() {
                         </div>
 
                         {/* ============================ MOBILE / TABLET (<lg) ============================ */}
-                        <div className="lg:hidden h-full min-h-0 flex flex-col gap-4 overflow-hidden">
+                        <div className="flex min-w-0 flex-col gap-4 lg:hidden">
                             {/* Summary + actions (scrolls internally on mobile) */}
-                            <SectionCard className="shrink-0 flex flex-col min-h-0 overflow-hidden max-h-[32dvh]">
+                            <SectionCard className="flex shrink-0 flex-col">
                                 <div className="flex items-start justify-between gap-3 shrink-0">
                                     <div className="min-w-0">
-                                        <h1 className="text-lg font-semibold text-foreground truncate">{ticket.title}</h1>
+                                        <h1 className="break-words text-lg font-semibold text-foreground">{ticket.title}</h1>
                                         <div className="mt-2 flex flex-wrap items-center gap-2">
                                             <StatusPill value={ticket.status} />
                                             <PriorityPill value={ticket.priority} />
@@ -923,6 +928,9 @@ export default function TicketDetailPage() {
                                     </div>
 
                                     <div className="flex flex-col gap-2 shrink-0">
+                                        <button type="button" className={cn(btnBase, btnSecondary, "h-9 gap-1.5 px-3 text-sm")} onClick={openPopout} title="Open this conversation in its own window or tab" data-testid="ticket-popout-mobile">
+                                            <ExternalLink className="h-4 w-4" aria-hidden /> Pop out
+                                        </button>
                                         <EscalationButtons ticketId={ticket.id} ticketTitle={ticket.title} level={ticket.escalationLevel ?? 1} closed={isResolvedOrClosed} onChanged={refreshTicket} className="flex-col items-stretch" />
                                         {ticket.status !== "resolved" && ticket.status !== "closed" ? (
                                             <>
@@ -950,28 +958,11 @@ export default function TicketDetailPage() {
                                 </div>
 
                                 {ticket.description ? (
-                                    <div className="mt-3 flex-1 min-h-0 overflow-auto pr-2 [scrollbar-gutter:stable] text-sm text-foreground whitespace-pre-wrap break-words">
+                                    <div className="mt-3 max-w-full overflow-x-auto text-sm text-foreground whitespace-pre-wrap [overflow-wrap:anywhere]">
                                         {ticket.description}
                                     </div>
                                 ) : null}
                             </SectionCard>
-
-                            {/* Composer (scrolls internally on mobile) */}
-                            <Composer
-                                ticketId={ticket.id}
-                                ticketStatus={ticket.status}
-                                canned={extras.canned}
-                                onSent={() => {
-                                    extras.refetch({ silent: true });
-                                    refetch({ silent: true });
-                                    setTimeTick((n) => n + 1);
-                                }}
-                                onStatusChange={(next) => setTicket((t) => (t ? { ...t, status: next as any } : t))}
-                                btnBase={btnBase}
-                                btnPrimary={btnPrimary}
-                                btnSecondary={btnSecondary}
-                                timer={timer}
-                            />
 
                             {/* Tabs */}
                             <div className="shrink-0 overflow-x-auto [scrollbar-gutter:stable]">
@@ -995,7 +986,7 @@ export default function TicketDetailPage() {
                             </div>
 
                             {/* One panel at a time */}
-                            <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
+                            <div className="flex min-w-0 flex-col">
                                 {mobileTab === "replies" && (
                                     <ListPanel
                                         title="Replies"
@@ -1023,13 +1014,13 @@ export default function TicketDetailPage() {
                                 {mobileTab === "history" && <TicketHistoryPanel history={extras.history} className="flex-1" />}
 
                                 {mobileTab === "details" && (
-                                    <SectionCard className="flex flex-col min-h-0 overflow-hidden flex-1">
+                                    <SectionCard className="flex min-w-0 flex-col">
                                         <div className="mb-3 flex items-center justify-between shrink-0">
                                             <h3 className="text-base font-semibold text-foreground">Ticket Details</h3>
                                             <div className="text-xs text-muted-foreground tabular-nums">{clock(timer.seconds)}</div>
                                         </div>
 
-                                        <div className="flex-1 min-h-0 overflow-auto pr-2 [scrollbar-gutter:stable]">
+                                        <div className="min-w-0 overflow-x-auto">
                                             <dl className="grid grid-cols-1 gap-4 text-sm sm:grid-cols-2 sm:gap-x-8">
                                                 <div className="space-y-3">
                                                     <MetaRow label="Ticket #">{getDisplayTicketNumber(ticket)}</MetaRow>
@@ -1101,7 +1092,7 @@ export default function TicketDetailPage() {
                                 )}
 
                                 {mobileTab === "linked" && (
-                                    <SectionCard className="flex flex-col min-h-0 overflow-hidden flex-1">
+                                    <SectionCard className="flex min-w-0 flex-col">
                                         <div className="mb-3 flex items-center justify-between shrink-0">
                                             <h3 className="text-base font-semibold text-foreground">Linked tickets</h3>
                                             <SmallBtn className={cn(btnBase, btnSecondary)} onClick={() => setLinkModalOpen(true)}>
@@ -1109,7 +1100,7 @@ export default function TicketDetailPage() {
                                             </SmallBtn>
                                         </div>
 
-                                        <div className="flex-1 min-h-0 overflow-auto pr-2 [scrollbar-gutter:stable]">
+                                        <div className="min-w-0 overflow-x-auto">
                                             <ul className="space-y-2 text-sm">
                                                 {extras.linked.map((lt) => (
                                                     <li key={lt.id} className="flex items-center justify-between gap-2">
@@ -1134,6 +1125,24 @@ export default function TicketDetailPage() {
                                     </SectionCard>
                                 )}
                             </div>
+
+
+                            {/* The reply box sits after the thread (not over it), so the keyboard never covers the messages */}
+                            <Composer
+                                ticketId={ticket.id}
+                                ticketStatus={ticket.status}
+                                canned={extras.canned}
+                                onSent={() => {
+                                    extras.refetch({ silent: true });
+                                    refetch({ silent: true });
+                                    setTimeTick((n) => n + 1);
+                                }}
+                                onStatusChange={(next) => setTicket((t) => (t ? { ...t, status: next as any } : t))}
+                                btnBase={btnBase}
+                                btnPrimary={btnPrimary}
+                                btnSecondary={btnSecondary}
+                                timer={timer}
+                            />
                         </div>
                     </>
                 )}

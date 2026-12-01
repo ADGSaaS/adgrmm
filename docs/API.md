@@ -98,6 +98,49 @@ Runs a saved script on one device.
 
 `status` is `queued`, `running`, `succeeded`, `failed`, `timeout` or `canceled`. Output appears when the run ends and is cut at 200,000 characters per stream (`truncated: true`).
 
+## Device and customer variables in the script text
+
+Parameters (above) reach a script as environment variables. A script can also ask for details about the device it runs on with `{{agent.<name>}}` (for example `{{agent.hostname}}`, `{{agent.customer}}`, `{{agent.site}}`) and for the device's customer's own custom fields with `{{customer.<field>}}`. These are different from parameters in one way that matters: **they are replaced with plain text before the script is sent.** The shell never sees a variable, only the text that took its place, so a line that holds only `{{agent.hostname}}` becomes the bare word `PC-01`, which PowerShell, bash and cmd all try to run as a command ("The term 'PC-01' is not recognized...").
+
+The rules (unchanged):
+
+* A name that is not known, or a value the device does not have, stops the run: nothing you wrote is run, and the run's output says which property was the trouble.
+* A value is only put into the text when it holds nothing a shell could act on (no quotes, `$`, backticks, brackets, `;`, `|`, `&`, `<`, `>`). Otherwise the run stops the same way and says to read the environment variable.
+* Every property is also an environment variable whenever a script uses any `{{agent.*}}`: `ADG_AGENT_<NAME>` (for example `ADG_AGENT_HOSTNAME`), and `ADG_CUSTOMER_<FIELD>` for customer fields. An environment variable is never parsed as code, so it is the safe way to read a value with odd characters.
+
+Three short examples per shell:
+
+PowerShell
+
+```powershell
+Write-Output "{{agent.hostname}}"                         # quoted: a string
+Write-Output $env:ADG_AGENT_HOSTNAME                       # the environment variable
+Test-Connection -ComputerName $env:ADG_AGENT_HOSTNAME -Count 1
+```
+
+bash
+
+```bash
+echo "{{agent.hostname}}"                                  # quoted: a string
+echo "$ADG_AGENT_HOSTNAME"                                 # the environment variable
+ping -c 1 "$ADG_AGENT_HOSTNAME"
+```
+
+cmd (the Run script dialog on a device)
+
+```bat
+echo {{agent.hostname}}
+echo %ADG_AGENT_HOSTNAME%
+ping -n 1 %ADG_AGENT_HOSTNAME%
+```
+
+In the script editor, the Variables panel lists every property with what it is and inserts one where the cursor is; **Preview for a device** shows the script exactly as a chosen device would be sent it (or the clear message a run would stop with). A line that holds only a variable gets a warning in the editor, and a failed run whose error names the filled-in value shows a hint in the run history.
+
+Two read-only endpoints serve the editor (console session, right `automation.read`; they are not part of `/api/v1`):
+
+* `GET /api/scripts/variables` returns `{ agent: [{ name, token, env, description }], customer: [{ key, token, env, label, type }] }`.
+* `POST /api/scripts/preview` with `{ deviceId, language, platform?, script, linuxScript?, macosScript? }` returns `{ device, applies, reason, language, used, ok, scriptText, problems, envNames }`. It uses the same function a real run uses, creates no job and no run, and needs the device to be one the person may see (otherwise `404`). When a run would stop, `ok` is `false`, `problems` says why and `scriptText` is the small script the device would get instead. Variable values are never in `problems`.
+
 ## Example: pop a message up on a user's PC
 
 1. Create a script **Show message** (Windows, PowerShell) with a required parameter `message`. The agent runs scripts as SYSTEM, which cannot show a window on a user's desktop itself, so use `msg.exe`, which delivers to every signed-in session:

@@ -5,7 +5,8 @@
 // menus or sidebars, so it can sit on a second screen beside the work.
 import * as React from "react";
 import { useParams, useRouter } from "next/navigation";
-import { X } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, X } from "lucide-react";
 import { StatusPill, PriorityPill } from "@/components/pills";
 import { useTicketTimer } from "@/lib/use-ticket-timer";
 import { ConversationPanel, Composer, SectionCard, buildConversation, fmtWhen, useTicket, useTicketExtras } from "@/components/tickets/conversation";
@@ -40,6 +41,20 @@ export default function TicketPopoutPage() {
         if (ticket?.id) void fetch(`${API}/api/tickets/${ticket.id}/read`, { method: "POST", credentials: "include" }).catch(() => undefined);
     }, [ticket?.id]);
 
+    // The height that is really visible: on a phone the software keyboard covers part of the screen, and the frame (and the reply box limits) follow
+    // it so the box being typed in and the end of the thread stay on screen. Browsers without visualViewport keep 100dvh.
+    React.useEffect(() => {
+        const vv = window.visualViewport;
+        if (!vv) return;
+        const set = () => document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+        set();
+        vv.addEventListener("resize", set);
+        return () => {
+            vv.removeEventListener("resize", set);
+            document.documentElement.style.removeProperty("--vvh");
+        };
+    }, []);
+
     const conversation = React.useMemo(() => buildConversation(ticket, extras.activity, extras.history), [ticket, extras.activity, extras.history]);
 
     const btnBase = "font-semibold rounded-md transition-all duration-150 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-background inline-flex items-center justify-center";
@@ -55,7 +70,7 @@ export default function TicketPopoutPage() {
     }
 
     return (
-        <div className="flex h-[100dvh] flex-col gap-3 bg-background p-3 text-foreground sm:p-4">
+        <div className="flex min-h-[var(--vvh,100dvh)] flex-col gap-3 sm:h-[var(--vvh,100dvh)] bg-background p-3 text-foreground sm:p-4">
             <header className="flex shrink-0 items-start justify-between gap-3">
                 <div className="min-w-0">
                     <div className="text-xs text-muted-foreground">
@@ -77,9 +92,15 @@ export default function TicketPopoutPage() {
                         </div>
                     ) : null}
                 </div>
-                <button type="button" onClick={close} className={`${btnBase} ${btnSecondary} h-9 w-9 shrink-0`} aria-label="Close this window" title="Close this window">
-                    <X className="h-4 w-4" aria-hidden />
-                </button>
+                <div className="flex shrink-0 items-center gap-2">
+                    {/* A phone opens this in a new tab, where a script may not be allowed to close it: this always works. */}
+                    <Link href={`/tickets/${encodeURIComponent(String(id))}`} className={`${btnBase} ${btnSecondary} h-9 gap-1.5 px-3 text-sm`} data-testid="popout-back">
+                        <ArrowLeft className="h-4 w-4" aria-hidden /> Back to ticket
+                    </Link>
+                    <button type="button" onClick={close} className={`${btnBase} ${btnSecondary} h-9 w-9`} aria-label="Close this window" title="Close this window">
+                        <X className="h-4 w-4" aria-hidden />
+                    </button>
+                </div>
             </header>
 
             {loading ? <SectionCard className="text-sm text-foreground/80">Loading…</SectionCard> : null}
@@ -87,7 +108,7 @@ export default function TicketPopoutPage() {
 
             {ticket ? (
                 <>
-                    <ConversationPanel items={conversation} loading={extras.loading} className="min-h-0 flex-1" />
+                    <ConversationPanel items={conversation} loading={extras.loading} className="sm:min-h-0 sm:flex-1" />
                     <Composer
                         ticketId={ticket.id}
                         ticketStatus={ticket.status}

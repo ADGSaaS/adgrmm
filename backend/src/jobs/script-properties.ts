@@ -122,3 +122,22 @@ export function applyAgentProperties(
         .replace(CUSTOM_REFERENCE, (_m, key: string) => String(custom[key.toLowerCase()]).trim());
     return { used: true, ok: true, scriptText: filled, env };
 }
+
+/**
+ * A hint for a failed run whose error is "is not recognized" (PowerShell, cmd) or "command not found" (bash) for a word that is exactly one
+ * of the values filled in from a property: the script was probably just the placeholder, which became a bare word the shell tried to run.
+ * `sent` is the text that was sent and `env` the environment it was sent with. Returns null when this is not that case.
+ */
+export function substitutedValueHint(stderr: string, sent: string, env: Record<string, unknown> | null | undefined): string | null {
+    const text = String(stderr ?? "").slice(0, 20_000);
+    const m =
+        /The term '([^']{1,200})' is not recognized/i.exec(text) ||
+        /^'([^'\r\n]{1,200})' is not recognized as an internal or external command/im.exec(text) ||
+        /(?:^|\n)(?:[^\n:]*:\s*)?(?:line \d+:\s*)?([^\s:]{1,200}): command not found/i.exec(text);
+    if (!m) return null;
+    const term = m[1];
+    const fromProperty = Object.entries(env ?? {}).some(([k, v]) => /^ADG_(AGENT|CUSTOMER)_/.test(k) && String(v ?? "").trim() === term);
+    if (!fromProperty) return null;
+    if (!String(sent ?? "").split(/\r?\n/).some((l) => l.trim() === term)) return null;
+    return `"${term}" is a value that {{agent.*}} or {{customer.*}} filled in, and the shell tried to run it as a command. Variables are replaced with plain text before the script runs: put it in quotes (Write-Output "{{agent.hostname}}" in PowerShell, echo "{{agent.hostname}}" in bash or cmd) or read the environment variable (for example $env:ADG_AGENT_HOSTNAME).`;
+}

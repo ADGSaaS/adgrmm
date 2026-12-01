@@ -224,6 +224,21 @@ export class JobsService {
     );
   }
 
+  /**
+   * The text a device would be sent for a script: {{agent.*}} and {{customer.*}} filled in with the same function a real run uses. Read-only:
+   * no job is created. When the run would be stopped, `ok` is false and `scriptText` is the small script that run would get instead.
+   */
+  async previewScriptText(agentId: string, language: ScriptLanguage, scriptText: string) {
+    const wantsAgent = referencedProperties(scriptText).length > 0;
+    const wantsCustomer = referencedCustomFields(scriptText).length > 0;
+    if (!wantsAgent && !wantsCustomer) return { used: false as const, ok: true, scriptText, problems: [] as string[], envNames: [] as string[] };
+    const values = await this.agentValues(agentId);
+    const custom = wantsCustomer ? await this.customerFields(values.customer_id) : {};
+    const filled = applyAgentProperties(language, scriptText, values, custom);
+    if (!filled.used) return { used: false as const, ok: true, scriptText, problems: [] as string[], envNames: [] as string[] };
+    return { used: true as const, ok: filled.ok, scriptText: filled.scriptText, problems: filled.ok ? [] : filled.problems, envNames: Object.keys(filled.env).sort() };
+  }
+
   async createRunScriptJob(input: RunScriptInput) {
     if (!input?.language) throw new BadRequestException("language is required");
     if (!input?.scriptText?.trim()) throw new BadRequestException("scriptText is required");

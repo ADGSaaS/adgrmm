@@ -288,13 +288,13 @@ export function ActivityCard({ a, original }: { a: ActivityMessageOrNote; origin
                         {isHandoff && <span className="ml-2 rounded-full bg-orange-500/25 px-2 py-0.5 text-xs font-medium not-italic text-orange-800 dark:text-orange-200">Handoff</span>}
                         {a.timeWorkedSeconds ? <span className="ml-2 rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-medium not-italic text-emerald-700 dark:text-emerald-300">{formatMinutes(a.timeWorkedSeconds / 60)} logged</span> : null}
                     </div>
-                    <div className="mt-1 whitespace-pre-wrap break-words text-foreground">{a.body}</div>
+                    <div className="mt-1 max-w-full overflow-x-auto whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{a.body}</div>
 
                     {Array.isArray(a.attachments) && a.attachments.length > 0 && (
                         <ul className="mt-2 space-y-1">
                             {a.attachments.map((f: Attachment) => (
                                 <li key={f.id}>
-                                    <a className="underline underline-offset-2 hover:opacity-80" href={f.url} target="_blank" rel="noreferrer">
+                                    <a className="break-all underline underline-offset-2 hover:opacity-80" href={f.url} target="_blank" rel="noreferrer">
                                         {f.name}
                                     </a>
                                 </li>
@@ -337,16 +337,24 @@ export function ConversationPanel({ items, loading, className }: { items: Conver
 
     // Newest at the bottom, next to the composer: start there, and follow new items.
     const last = shown.length ? `${shown[shown.length - 1].t}:${shown[shown.length - 1].at}` : "";
+    // On a phone (below sm) the thread has no scroll box of its own: the page scrolls, so there is one clear scroll area. The first time the
+    // thread is shown the page goes to its end, where the reply box is.
+    const firstShown = React.useRef(true);
     React.useEffect(() => {
         const el = scroller.current;
         if (el) el.scrollTop = el.scrollHeight;
-    }, [last, filter]);
+        if (firstShown.current && shown.length && typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) {
+            firstShown.current = false;
+            // after the reply box below it has been drawn too
+            window.setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight }), 250);
+        }
+    }, [last, filter]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const tabs: Array<[typeof filter, string]> = [["all", "All"], ["replies", "Replies"], ["notes", "Private notes"], ["changes", "Changes"]];
     return (
-        <SectionCard className={cn("flex min-h-0 flex-col overflow-hidden", className)}>
+        <SectionCard className={cn("flex min-h-0 flex-col overflow-hidden max-sm:overflow-visible", className)}>
             <div className="mb-3 flex shrink-0 flex-wrap items-center justify-between gap-2">
-                <div role="tablist" aria-label="What to show" className="flex gap-1 rounded-xl border border-border/70 bg-card p-1 text-sm">
+                <div role="tablist" aria-label="What to show" className="flex max-w-full gap-1 overflow-x-auto rounded-xl border border-border/70 bg-card p-1 text-sm">
                     {tabs.map(([k, label]) => (
                         <button key={k} type="button" role="tab" aria-selected={filter === k} onClick={() => setFilter(k)}
                             className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1 font-medium transition-colors", filter === k ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
@@ -355,14 +363,14 @@ export function ConversationPanel({ items, loading, className }: { items: Conver
                         </button>
                     ))}
                 </div>
-                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                <div className="flex items-center gap-3 text-xs text-muted-foreground max-sm:hidden">
                     <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-blue-500/70" aria-hidden /> Reply, sent to the customer</span>
                     <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-amber-500/70" aria-hidden /> Private note</span>
                     <span className="inline-flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-orange-500/80" aria-hidden /> Handoff</span>
                 </div>
             </div>
 
-            <div ref={scroller} className="min-h-0 flex-1 overflow-auto pr-2 [scrollbar-gutter:stable]">
+            <div ref={scroller} className="min-h-0 flex-1 overflow-auto pr-2 [scrollbar-gutter:stable] max-sm:flex-none max-sm:overflow-visible max-sm:pr-0">
                 <ol className="space-y-3">
                     {shown.map((i) =>
                         i.t === "change" ? (
@@ -529,7 +537,7 @@ export function Composer({
     }
 
     return (
-        <SectionCard className={cn("shrink-0 flex flex-col min-h-0 overflow-hidden", expanded ? "max-h-[60dvh]" : docked ? "max-h-[42dvh]" : "max-h-[48dvh] lg:max-h-none")}>
+        <SectionCard className={cn("shrink-0 flex flex-col min-h-0 overflow-hidden", expanded ? "max-h-[calc(var(--vvh,100dvh)*0.6)] max-sm:max-h-none" : docked ? "max-h-[calc(var(--vvh,100dvh)*0.42)] max-sm:max-h-none" : "")}>
             <div
                 role="separator"
                 aria-orientation="horizontal"

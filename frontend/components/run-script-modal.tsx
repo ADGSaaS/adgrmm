@@ -22,6 +22,7 @@ import {
 import { useJobRun } from "@/lib/use-job-run";
 import { fetchDevice } from "@/lib/api";
 import { ScriptPropertiesHint } from "@/components/script-properties-hint";
+import { bareVariableLines } from "@/lib/script-variables";
 import { ScriptSnippetsDialog, insertAtCursor } from "@/components/script-snippets-dialog";
 import { deviceFamily, type DeviceFamily } from "@/lib/device-os";
 import { namesText, runBulk } from "@/lib/bulk-api";
@@ -206,7 +207,12 @@ export default function RunScriptModal({
                                         : "Write CMD here..."
                             }
                         />
-                        <div className="mt-2"><ScriptPropertiesHint /></div>
+                        {bareVariableLines(script).map((b) => (
+                            <p key={b.line} role="status" className="mt-2 break-words rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-xs" data-testid="bare-variable-warning">
+                                <strong>Line {b.line}</strong> is only <span className="font-mono">{b.token}</span>. It is replaced with text before the script runs and becomes a bare word the shell tries to run as a command. Write it as {shell === "powershell" ? "Write-Output" : "echo"} &quot;{b.token}&quot; instead.
+                            </p>
+                        ))}
+                        <div className="mt-2"><ScriptPropertiesHint language={shell === "bash" ? "bash" : shell === "cmd" ? "cmd" : "powershell"} /></div>
                     </div>
 
                     <div className="flex items-center justify-between">

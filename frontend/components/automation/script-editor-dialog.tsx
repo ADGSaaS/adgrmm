@@ -14,6 +14,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScriptPropertiesHint } from "@/components/script-properties-hint";
+import ScriptPreviewButton from "@/components/automation/script-preview";
+import { bareVariableLines } from "@/lib/script-variables";
 import TestOnDevice from "@/components/automation/test-on-device";
 import { ScriptSnippetsDialog } from "@/components/script-snippets-dialog";
 import { toast } from "@/components/ui/use-toast";
@@ -93,6 +95,12 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
 
     const updateParameter = (index: number, patch: Partial<ScriptParameter>) => setParameters((list) => list.map((p, i) => (i === index ? { ...p, ...patch } : p)));
 
+    const bare = React.useMemo(() => bareVariableLines(text), [text]);
+    const insertVariable = (t: string) => {
+        if (editor.current) editor.current.insert(t);
+        else setText((cur) => `${cur}${t}`);
+    };
+
     const save = async () => {
         if (saving) return;
         if (!name.trim()) { setError("Give the script a name."); return; }
@@ -157,14 +165,14 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
     return (
         <Dialog open onOpenChange={(open) => !open && requestClose()}>
             <DialogContent
-                className="flex h-[90vh] max-h-[90vh] w-[95vw] max-w-[95vw] flex-col gap-0 overflow-hidden p-0 sm:max-w-[95vw]"
+                className="flex h-[90dvh] max-h-[90dvh] w-[95vw] max-w-[95vw] flex-col gap-0 overflow-hidden p-0 max-lg:overflow-y-auto sm:max-w-[95vw]"
                 data-testid="script-editor"
                 onKeyDown={(e) => {
                     // Ctrl+S saves from anywhere in the window (the editor handles it itself while it has the focus)
                     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void saveRef.current(); }
                 }}
             >
-                <div className="grid gap-3 border-b px-5 py-3 pr-14">
+                <div className="grid gap-3 border-b px-5 py-3 pr-14 max-lg:shrink-0">
                     <div className="flex flex-wrap items-baseline gap-x-3">
                         <DialogTitle className="text-base font-semibold">{initial ? "Edit script" : template ? "Copy of a script" : "New script"}</DialogTitle>
                         <DialogDescription className="text-xs">Saved scripts can be run on many devices, or on a schedule. Ctrl+S saves.</DialogDescription>
@@ -259,7 +267,7 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
                     ) : null}
                 </div>
 
-                <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[minmax(0,1fr)_20rem]">
+                <div className="grid min-h-0 flex-1 gap-0 max-lg:flex-none lg:grid-cols-[minmax(0,1fr)_20rem]">
                     <div className="flex min-h-0 min-w-0 flex-col border-b lg:border-b-0 lg:border-r">
                         <div className="flex items-center justify-between gap-2 border-b bg-muted/40 px-3 py-1.5">
                             {several ? (
@@ -289,9 +297,18 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
                             draft={text}
                             onInsert={(code) => { if (editor.current) editor.current.insert(code); else setText((cur) => `${cur}${cur.endsWith("\n") || !cur ? "" : "\n"}${code}`); }}
                         />
-                        <div className="min-h-[14rem] flex-1 overflow-hidden" data-testid="code-editor">
+                        <div className="h-[50dvh] min-h-[14rem] overflow-hidden lg:h-auto lg:flex-1" data-testid="code-editor">
                             <CodeEditor key={editing} value={text} onChange={setText} language={editorLanguage} onSave={() => void saveRef.current()} onStatus={setStatus} handleRef={editor} />
                         </div>
+                        {bare.length ? (
+                            <div role="status" className="border-t border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs" data-testid="bare-variable-warning">
+                                {bare.map((b) => (
+                                    <p key={b.line} className="break-words">
+                                        <strong>Line {b.line}</strong> is only <span className="font-mono">{b.token}</span>. The text is put in its place before the script runs, so it becomes a bare word that {editorLanguage === "powershell" ? "PowerShell" : "the shell"} tries to run as a command. Write it as {editorLanguage === "powershell" ? <span className="font-mono">Write-Output &quot;{b.token}&quot;</span> : <span className="font-mono">echo &quot;{b.token}&quot;</span>} instead.
+                                    </p>
+                                ))}
+                            </div>
+                        ) : null}
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t bg-muted/40 px-3 py-1 text-xs text-muted-foreground" data-testid="editor-status">
                             <span>Line {status.line}, column {status.col}</span>
                             <span>{status.lines} {status.lines === 1 ? "line" : "lines"}</span>
@@ -300,7 +317,7 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
                         </div>
                     </div>
 
-                    <div className="min-h-0 overflow-y-auto p-4">
+                    <div className="min-h-0 p-4 lg:overflow-y-auto">
                         <div className="grid gap-3">
                             <div className="flex items-center justify-between gap-2">
                                 <Label>Parameters</Label>
@@ -332,13 +349,14 @@ export default function ScriptEditorDialog({ initial, template, defaultCategory,
                                     </label>
                                 </div>
                             ))}
-                            <ScriptPropertiesHint />
+                            <ScriptPropertiesHint language={editorLanguage} onInsert={insertVariable} />
                         </div>
                     </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 border-t px-5 py-3">
+                <div className="flex flex-wrap items-center gap-2 border-t bg-background px-3 py-2 sm:gap-3 sm:px-5 sm:py-3 max-lg:sticky max-lg:bottom-0 max-lg:shrink-0">
                     {error ? <p role="alert" className="min-w-0 flex-1 text-sm text-destructive">{error}</p> : <span className="flex-1" />}
+                    <ScriptPreviewButton draft={{ language, platform, script, linuxScript, macosScript, parameters }} />
                     <TestOnDevice draft={{ name: name.trim(), language, platform, script, linuxScript, macosScript, timeoutSec, parameters }} disabled={saving} />
                     <Button type="button" variant="outline" onClick={requestClose}>Cancel</Button>
                     <Button type="button" disabled={saving || (!!initial && !changed)} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Button>
