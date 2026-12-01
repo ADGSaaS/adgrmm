@@ -14,5 +14,6 @@ Each area has its own note with what changed, how to test it step by step, and w
 | Agent: uninstall using the registry's own strings, lock-screen offline investigation | [agentfix.md](agentfix.md) |
 | Update checker, banner and one-click upgrade from Administration > Updates | [updater.md](updater.md) |
 | Agent network allow-list, selectable baseline profiles, zero-trust research | [security.md](security.md), [../security-baselines.md](../security-baselines.md), [../ztna-and-global-secure-access.md](../ztna-and-global-secure-access.md) |
+| Settings pages in category tabs (SMTP, Branding, Security, Agents, and more) | [settingsux.md](settingsux.md) |
 
 Agent 1.3.63 carries the agent-side changes (registry uninstall, heartbeat time limits, session diagnostics). It is offered through the candidate slot first.
