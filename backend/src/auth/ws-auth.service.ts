@@ -17,6 +17,8 @@ export type AgentIdentity = {
 
 export type WsUser = {
     id: string;
+    /** The console session the socket was opened with, when the token names one. */
+    sessionId?: string;
     permissions: Set<string>;
 };
 
@@ -100,7 +102,7 @@ export class WsAuthService {
             permissions.add(String(perm).toLowerCase());
         }
 
-        return { id: String(payload.sub), permissions };
+        return { id: String(payload.sub), permissions, sessionId: payload.jti != null ? String(payload.jti) : undefined };
     }
 
     /** True when a verified JWT belongs to an active user and an unrevoked session. */

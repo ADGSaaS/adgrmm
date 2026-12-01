@@ -1,4 +1,5 @@
 import { getJwtSecret } from "./jwt-secret";
+import { announceSessionsEnded } from "./session-events";
 //adgrmm-minimal-e2e\backend\src\auth\user-auth.service.ts
 
 import { Injectable, UnauthorizedException } from "@nestjs/common";
@@ -141,15 +142,30 @@ export class UserAuthService {
         });
     }
 
+    /** The session id of a token whose signature checks out (and has not expired), or null. */
+    async verifiedSessionId(token: string): Promise<string | null> {
+        try {
+            const jti = (await this.jwt.verifyAsync<any>(token, { secret: getJwtSecret() }))?.jti;
+            return typeof jti === "string" && isCanonicalUuid(jti) ? jti : null;
+        } catch {
+            return null;
+        }
+    }
+
     /** Ends the session a (verified) token belongs to, so signing out also kills any copy of the cookie. */
     async revokeSessionOfToken(token: string, userId: string): Promise<void> {
         try {
             const jti = (this.jwt.decode(token) as any)?.jti;
             if (typeof jti !== "string" || !isCanonicalUuid(jti)) return;
-            await this.prisma.sessions.updateMany({
+            const { count } = await this.prisma.sessions.updateMany({
                 where: { id: jti, user_id: userId, revoked_at: null },
                 data: { revoked_at: new Date() },
             });
+            if (count > 0) {
+                // A single sign-on session keeps no provider tokens once it is over, and its live sockets close.
+                await this.prisma.sso_sessions.updateMany({ where: { session_id: jti }, data: { refresh_token: null, id_token_hint: null, next_check_at: null } });
+                announceSessionsEnded([jti]);
+            }
         } catch {
             // Signing out must not fail because the row could not be updated.
         }

@@ -9,6 +9,7 @@ import { WsAuthService } from "../auth/ws-auth.service";
 import { JobSignerService, type SignedEnvelope } from "../common/job-signer.service";
 import { AuditService } from "../audit/audit.service";
 import { ClientAccessService } from "../reports/client-access.service";
+import { onSessionsEnded } from "../auth/session-events";
 
 type Role = "ui" | "agent";
 type RunAs = "system" | "user";
@@ -91,6 +92,18 @@ export class RemoteShellGateway implements OnModuleDestroy {
         private readonly access: ClientAccessService,
     ) { }
 
+    /** A console session that ends takes the shells opened with it along: a live terminal must not outlast the sign-in. */
+    private readonly stopListening = onSessionsEnded((e) => {
+        const ids = new Set(e.sessionIds);
+        for (const ui of Array.from(this.uiAgentBySocket.keys())) {
+            const sid = (ui as any).__sessionId;
+            if (!sid || !ids.has(sid)) continue;
+            try {
+                ui.close(CLOSE_UNAUTHORIZED, "Session ended");
+            } catch { }
+        }
+    });
+
     private agentsByAgentUuid = new Map<string, WebSocket>();
     private uiAgentBySocket = new Map<WebSocket, string>();
 
@@ -129,6 +142,7 @@ export class RemoteShellGateway implements OnModuleDestroy {
     }
 
     onModuleDestroy() {
+        this.stopListening();
         if (this.heartbeatTimer) {
             clearInterval(this.heartbeatTimer);
             this.heartbeatTimer = null;
@@ -265,6 +279,7 @@ export class RemoteShellGateway implements OnModuleDestroy {
         (client as any).__role = "ui";
         (client as any).__agentUuid = agentUuid;
         (client as any).__userId = user.id;
+        (client as any).__sessionId = user.sessionId;
         (client as any).__upgradeRequest = req;
         this.uiAgentBySocket.set(client, agentUuid);
 

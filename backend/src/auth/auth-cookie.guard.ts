@@ -15,6 +15,7 @@ import { randomUUID, createHash } from "crypto";
 import { Reflector } from "@nestjs/core";
 import { IS_PUBLIC_KEY } from "./public.decorator";
 import { SESSION_END_MESSAGE, loadPolicy, sessionEnd } from "./security-policy";
+import { IDP_ENDED, IDP_FAILED, IDP_MESSAGE, IdpSessionService } from "./idp-session.service";
 
 function parseCookieMaxAge(): number {
   const v = process.env.AUTH_COOKIE_MAX_AGE_MS;
@@ -87,7 +88,8 @@ export class AuthCookieGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly jwt: JwtService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly idp: IdpSessionService
   ) { }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -134,14 +136,21 @@ export class AuthCookieGuard implements CanActivate {
     }
 
     // A session that was revoked, or never existed, ends the token, however it is presented.
-    let session: { revoked_at: Date | null; user_id: string; created_at: Date; last_seen_at: Date } | null = null;
+    let session: { revoked_at: Date | null; user_id: string; created_at: Date; last_seen_at: Date; idp_backed: boolean; end_reason: string | null } | null = null;
     if (payload.jti != null) {
       session = await this.prisma.sessions.findUnique({
         where: { id: String(payload.jti) },
-        select: { revoked_at: true, user_id: true, created_at: true, last_seen_at: true },
+        select: { revoked_at: true, user_id: true, created_at: true, last_seen_at: true, idp_backed: true, end_reason: true },
       });
+      if (session?.revoked_at && session.user_id === String(payload.sub) && (session.end_reason === IDP_ENDED || session.end_reason === IDP_FAILED)) {
+        throw new UnauthorizedException({ message: IDP_MESSAGE, code: IDP_ENDED });
+      }
       if (!session || session.revoked_at || session.user_id !== String(payload.sub)) {
         throw new UnauthorizedException("Session has ended");
+      }
+      // Signed in through single sign-on: the identity provider may have ended it (checked when the interval has passed).
+      if (session.idp_backed && (await this.idp.guard(String(payload.jti))) === "ended") {
+        throw new UnauthorizedException({ message: IDP_MESSAGE, code: IDP_ENDED });
       }
     }
 

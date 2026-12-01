@@ -7,11 +7,12 @@ import { PrismaService } from "../storage/prisma.service";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
 import { queryUserIdentityById } from "./user-identity.util";
 import { SESSION_END_MESSAGE, loadPolicy, sessionEnd } from "./security-policy";
+import { IDP_ENDED, IDP_FAILED, IDP_MESSAGE, IdpSessionService } from "./idp-session.service";
 
 const SESSION_IDLE_UPDATE_SECS =
     parseInt(process.env.SESSION_IDLE_UPDATE_SECS || "300", 10) || 300;
 
-type DbSessionRow = { revoked_at: Date | null; last_seen_at: Date; created_at: Date };
+type DbSessionRow = { revoked_at: Date | null; last_seen_at: Date; created_at: Date; idp_backed: boolean; end_reason: string | null };
 type DbUserRow = {
     id: string;
     email: string;
@@ -36,6 +37,7 @@ export class AuthCookieMiddleware implements NestMiddleware {
     constructor(
         private readonly jwt: JwtService,
         private readonly prisma: PrismaService,
+        private readonly idp: IdpSessionService,
     ) {
         this.cookieName = process.env.AUTH_COOKIE_NAME || "auth_token";
     }
@@ -88,7 +90,12 @@ export class AuthCookieMiddleware implements NestMiddleware {
                     return res.status(401).json({ message: "Session could not be verified." });
                 }
                 if (session?.revoked_at) {
+                    // Ended because the identity provider ended it: say so, so the person knows to sign in at their organisation again.
+                    if (session.end_reason === IDP_ENDED || session.end_reason === IDP_FAILED) return res.status(401).json({ message: IDP_MESSAGE, code: IDP_ENDED });
                     return res.status(401).json({ message: "Session revoked." });
+                }
+                if (session?.idp_backed && (await this.idp.guard(req.jti)) === "ended") {
+                    return res.status(401).json({ message: IDP_MESSAGE, code: IDP_ENDED });
                 }
                 if (session) {
                     // Checked before last_seen_at is refreshed below, or an idle session would always look fresh.
@@ -116,7 +123,7 @@ export class AuthCookieMiddleware implements NestMiddleware {
     private loadSession(id: string): Promise<DbSessionRow | null> {
         return this.prisma.sessions.findUnique({
             where: { id },
-            select: { revoked_at: true, last_seen_at: true, created_at: true },
+            select: { revoked_at: true, last_seen_at: true, created_at: true, idp_backed: true, end_reason: true },
         });
     }
 
