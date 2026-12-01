@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { TabsContent } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/section-tabs";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
@@ -1543,17 +1544,7 @@ export default function SmtpTab({ push }: SmtpTabProps) {
                             }
                         }}
                         onTest={(kind) => runTest(kind, activePurpose)}
-                        sesRegion={showSesRegion ? sesRegion || "us-east-1" : undefined}
-                        onChangeSesRegion={(r) =>
-                            actions.setNested(
-                                activePurpose,
-                                ["smtp", "host"],
-                                buildSesHost(r)
-                            )
-                        }
-                    />
-
-                    {/* DKIM SECTION */}
+                        dkimSection={
                     <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
                         <SectionLegend>{STR.dkimLegend}</SectionLegend>
                         <div className="grid gap-4 md:grid-cols-2">
@@ -1629,6 +1620,17 @@ export default function SmtpTab({ push }: SmtpTabProps) {
                             </Notice>
                         ) : null}
                     </fieldset>
+                        }
+                        sesRegion={showSesRegion ? sesRegion || "us-east-1" : undefined}
+                        onChangeSesRegion={(r) =>
+                            actions.setNested(
+                                activePurpose,
+                                ["smtp", "host"],
+                                buildSesHost(r)
+                            )
+                        }
+                    />
+
 
                     {/* Footer info only (no extra buttons) */}
                     <div className="flex items-center justify-between pt-2 text-sm text-muted-foreground">
@@ -1671,6 +1673,7 @@ function ProfileForm({
     onToggleTLS,
     onPreset,
     onTest,
+    dkimSection,
     sesRegion,
     onChangeSesRegion,
 }: {
@@ -1679,6 +1682,8 @@ function ProfileForm({
     onToggleTLS: (which: "tls" | "ssl", checked: boolean) => void;
     onPreset: (k: SmtpPresetKey) => void;
     onTest: (kind: TestKind) => void;
+    /** The DKIM block, which keeps its state in the parent. */
+    dkimSection: React.ReactNode;
     sesRegion?: string;
     onChangeSesRegion?: (region: string) => void;
 }) {
@@ -1712,334 +1717,361 @@ function ProfileForm({
                 </Notice>
             )}
 
-            <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
-                <SectionLegend>{STR.smtpLegend}</SectionLegend>
-                <div className="flex flex-wrap items-end gap-2">
-                    <div className="w-48">
-                        <Label>{STR.preset}</Label>
-                        <Select onValueChange={(v) => onPreset(v as SmtpPresetKey)}>
-                            <SelectTrigger>
-                                <SelectValue placeholder="Choose provider" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {SMTP_PRESETS.map((p) => (
-                                    <SelectItem key={p.key} value={p.key}>
-                                        {p.label}
-                                    </SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
+            <SectionTabs
+                pageKey="admin.smtp"
+                sections={[
+                    {
+                        key: "sending",
+                        label: "Sending (SMTP)",
+                        description: "The server this purpose sends mail through, and whether it is on.",
+                        children: (
+                            <>
+                    <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
+                        <SectionLegend>{STR.smtpLegend}</SectionLegend>
+                        <div className="flex flex-wrap items-end gap-2">
+                            <div className="w-48">
+                                <Label>{STR.preset}</Label>
+                                <Select onValueChange={(v) => onPreset(v as SmtpPresetKey)}>
+                                    <SelectTrigger>
+                                        <SelectValue placeholder="Choose provider" />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        {SMTP_PRESETS.map((p) => (
+                                            <SelectItem key={p.key} value={p.key}>
+                                                {p.label}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
 
-                    {sesRegion && onChangeSesRegion && (
-                        <div className="w-48">
-                            <Label>{STR.sesRegion}</Label>
-                            <Select value={sesRegion} onValueChange={(v) => onChangeSesRegion(v)}>
-                                <SelectTrigger>
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {SES_REGION_OPTIONS.map((r) => (
-                                        <SelectItem key={r} value={r}>
-                                            {r}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
+                            {sesRegion && onChangeSesRegion && (
+                                <div className="w-48">
+                                    <Label>{STR.sesRegion}</Label>
+                                    <Select value={sesRegion} onValueChange={(v) => onChangeSesRegion(v)}>
+                                        <SelectTrigger>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {SES_REGION_OPTIONS.map((r) => (
+                                                <SelectItem key={r} value={r}>
+                                                    {r}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                </div>
+                            )}
+
+                            <div className="flex-1 min-w-[200px]">
+                                <Label htmlFor="smtp-host">{STR.host}</Label>
+                                <Input
+                                    id="smtp-host"
+                                    value={profile.smtp.host}
+                                    onChange={(e) => onChange(["smtp", "host"], e.target.value)}
+                                    placeholder="smtp.example.com"
+                                />
+                                <FieldError message={smtpHostError} />
+                            </div>
+                            <div className="w-28">
+                                <Label htmlFor="smtp-port">{STR.port}</Label>
+                                <Input
+                                    id="smtp-port"
+                                    type="number"
+                                    min={1}
+                                    max={65535}
+                                    value={String(profile.smtp.port)}
+                                    onChange={(e) =>
+                                        onChange(["smtp", "port"], numberOrEmpty(e.target.valueAsNumber))
+                                    }
+                                />
+                                <FieldError message={smtpPortError} />
+                            </div>
                         </div>
-                    )}
 
-                    <div className="flex-1 min-w-[200px]">
-                        <Label htmlFor="smtp-host">{STR.host}</Label>
-                        <Input
-                            id="smtp-host"
-                            value={profile.smtp.host}
-                            onChange={(e) => onChange(["smtp", "host"], e.target.value)}
-                            placeholder="smtp.example.com"
-                        />
-                        <FieldError message={smtpHostError} />
-                    </div>
-                    <div className="w-28">
-                        <Label htmlFor="smtp-port">{STR.port}</Label>
-                        <Input
-                            id="smtp-port"
-                            type="number"
-                            min={1}
-                            max={65535}
-                            value={String(profile.smtp.port)}
-                            onChange={(e) =>
-                                onChange(["smtp", "port"], numberOrEmpty(e.target.valueAsNumber))
-                            }
-                        />
-                        <FieldError message={smtpPortError} />
-                    </div>
-                </div>
+                        <div className="grid gap-2 md:grid-cols-2">
+                            <div>
+                                <Label htmlFor="smtp-username">{STR.username}</Label>
+                                <Input
+                                    id="smtp-username"
+                                    value={profile.smtp.username}
+                                    onChange={(e) => onChange(["smtp", "username"], e.target.value)}
+                                    placeholder="user@example.com or apikey"
+                                />
+                                <p className="mt-1 text-xs text-muted-foreground">
+                                    Provider may require app password or API key.
+                                </p>
+                            </div>
 
-                <div className="grid gap-2 md:grid-cols-2">
-                    <div>
-                        <Label htmlFor="smtp-username">{STR.username}</Label>
-                        <Input
-                            id="smtp-username"
-                            value={profile.smtp.username}
-                            onChange={(e) => onChange(["smtp", "username"], e.target.value)}
-                            placeholder="user@example.com or apikey"
-                        />
-                        <p className="mt-1 text-xs text-muted-foreground">
-                            Provider may require app password or API key.
-                        </p>
-                    </div>
-
-                    <PasswordField
-                        id="smtp-password"
-                        label={STR.password}
-                        edited={!!profile._passwordEdited}
-                        onChange={(v) => onChange(["smtp", "password"], v)}
-                        onEdited={(f) => onChange(["_passwordEdited"], f)}
-                    />
-                </div>
-
-                <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                    <div className="min-w-0">
-                        <Label htmlFor="smtp-from">{STR.from}</Label>
-                        <Input
-                            id="smtp-from"
-                            type="email"
-                            value={profile.smtp.fromAddress}
-                            onChange={(e) => onChange(["smtp", "fromAddress"], e.target.value)}
-                            placeholder="noreply@yourdomain.com"
-                        />
-                        <FieldError message={smtpFromError} />
-                    </div>
-                    <div className="flex flex-wrap items-end gap-x-6 gap-y-2 md:pt-6">
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={profile.smtp.useTLS}
-                                onCheckedChange={(v) => onToggleTLS("tls", !!v)}
+                            <PasswordField
+                                id="smtp-password"
+                                label={STR.password}
+                                edited={!!profile._passwordEdited}
+                                onChange={(v) => onChange(["smtp", "password"], v)}
+                                onEdited={(f) => onChange(["_passwordEdited"], f)}
                             />
-                            <span className="text-sm">{STR.tls}</span>
-                        </label>
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={profile.smtp.useSSL}
-                                onCheckedChange={(v) => onToggleTLS("ssl", !!v)}
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
+                            <div className="min-w-0">
+                                <Label htmlFor="smtp-from">{STR.from}</Label>
+                                <Input
+                                    id="smtp-from"
+                                    type="email"
+                                    value={profile.smtp.fromAddress}
+                                    onChange={(e) => onChange(["smtp", "fromAddress"], e.target.value)}
+                                    placeholder="noreply@yourdomain.com"
+                                />
+                                <FieldError message={smtpFromError} />
+                            </div>
+                            <div className="flex flex-wrap items-end gap-x-6 gap-y-2 md:pt-6">
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        checked={profile.smtp.useTLS}
+                                        onCheckedChange={(v) => onToggleTLS("tls", !!v)}
+                                    />
+                                    <span className="text-sm">{STR.tls}</span>
+                                </label>
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        checked={profile.smtp.useSSL}
+                                        onCheckedChange={(v) => onToggleTLS("ssl", !!v)}
+                                    />
+                                    <span className="text-sm">{STR.ssl}</span>
+                                </label>
+                                <Button
+                                    disabled={!smtpValid}
+                                    variant="outline"
+                                    size="sm"
+                                    onClick={() => onTest("smtp")}
+                                >
+                                    Test SMTP
+                                </Button>
+                                <TestBadge outcome={profile._smtpTest} />
+                            </div>
+                            <div className="md:col-span-2">
+                                <FieldError message={smtpMutualError} />
+                            </div>
+                        </div>
+                    </fieldset>
+                    <fieldset className="min-w-0 space-y-2 rounded-xl border p-4">
+                        <SectionLegend>{STR.statusLegend}</SectionLegend>
+                        <div className="flex items-center justify-between">
+                            <label className="flex items-center gap-2">
+                                <Switch
+                                    checked={profile.enabled}
+                                    onCheckedChange={(v) => onChange(["enabled"], !!v)}
+                                />
+                                <span className="text-sm">{STR.enabled}</span>
+                            </label>
+                            <div className="text-xs text-muted-foreground">
+                                If disabled, this purpose will queue messages but not send.
+                            </div>
+                        </div>
+                    </fieldset>
+                            </>
+                        ),
+                    },
+                    {
+                        key: "receiving",
+                        label: "Receiving (IMAP and POP)",
+                        description: "Optional inbound mailboxes for this purpose.",
+                        children: (
+                            <>
+                    <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
+                        <SectionLegend>{STR.imapLegend}</SectionLegend>
+                        <div className="flex items-center justify-between">
+                            <div className="text-sm text-muted-foreground">
+                                {STR.imapEnableCopy}
+                            </div>
+                            <Switch
+                                checked={imapEnabled}
+                                onCheckedChange={(v) => {
+                                    onChange(["_imapEnabled"], !!v);
+                                    if (v) onChange(["_popEnabled"], false);
+                                }}
+                                aria-label="Enable IMAP"
                             />
-                            <span className="text-sm">{STR.ssl}</span>
-                        </label>
-                        <Button
-                            disabled={!smtpValid}
-                            variant="outline"
-                            size="sm"
-                            onClick={() => onTest("smtp")}
+                        </div>
+                        <div
+                            className={cn("grid gap-2 md:grid-cols-2", !imapEnabled && "opacity-60")}
+                            aria-disabled={!imapEnabled}
+                            aria-describedby="imap-disabled-hint"
                         >
-                            Test SMTP
-                        </Button>
-                        <TestBadge outcome={profile._smtpTest} />
-                    </div>
-                    <div className="md:col-span-2">
-                        <FieldError message={smtpMutualError} />
-                    </div>
-                </div>
-            </fieldset>
-
-            <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
-                <SectionLegend>{STR.imapLegend}</SectionLegend>
-                <div className="flex items-center justify-between">
-                    <div className="text-sm text-muted-foreground">
-                        {STR.imapEnableCopy}
-                    </div>
-                    <Switch
-                        checked={imapEnabled}
-                        onCheckedChange={(v) => {
-                            onChange(["_imapEnabled"], !!v);
-                            if (v) onChange(["_popEnabled"], false);
-                        }}
-                        aria-label="Enable IMAP"
-                    />
-                </div>
-                <div
-                    className={cn("grid gap-2 md:grid-cols-2", !imapEnabled && "opacity-60")}
-                    aria-disabled={!imapEnabled}
-                    aria-describedby="imap-disabled-hint"
-                >
-                    <div>
-                        <Label htmlFor="imap-host">{STR.host}</Label>
-                        <Input
-                            id="imap-host"
-                            value={profile.imap.host}
-                            onChange={(e) => {
-                                onChange(["imap", "host"], e.target.value);
-                                onChange(["_imapEnabled"], true);
-                            }}
-                            placeholder="imap.example.com"
-                        />
-                    </div>
-                    <div>
-                        <Label htmlFor="imap-port">{STR.port}</Label>
-                        <Input
-                            id="imap-port"
-                            type="number"
-                            min={1}
-                            max={65535}
-                            value={String(profile.imap.port)}
-                            onChange={(e) => {
-                                onChange(["imap", "port"], numberOrEmpty(e.target.valueAsNumber));
-                                onChange(["_imapEnabled"], true);
-                            }}
-                        />
-                    </div>
-                    <div>
-                        <Label htmlFor="imap-username">{STR.username}</Label>
-                        <Input
-                            id="imap-username"
-                            value={profile.imap.username}
-                            onChange={(e) => {
-                                onChange(["imap", "username"], e.target.value);
-                                onChange(["_imapEnabled"], true);
-                            }}
-                        />
-                    </div>
-                    <PasswordField
-                        id="imap-password"
-                        label={STR.password}
-                        edited={!!profile._imapPwdEdited}
-                        onChange={(v) => {
-                            onChange(["imap", "password"], v);
-                            onChange(["_imapEnabled"], true);
-                        }}
-                        onEdited={(f) => onChange(["_imapPwdEdited"], f)}
-                    />
-                    <div className="flex items-end gap-6 pt-2">
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={profile.imap.useSSL}
-                                onCheckedChange={(v) => onChange(["imap", "useSSL"], !!v)}
+                            <div>
+                                <Label htmlFor="imap-host">{STR.host}</Label>
+                                <Input
+                                    id="imap-host"
+                                    value={profile.imap.host}
+                                    onChange={(e) => {
+                                        onChange(["imap", "host"], e.target.value);
+                                        onChange(["_imapEnabled"], true);
+                                    }}
+                                    placeholder="imap.example.com"
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="imap-port">{STR.port}</Label>
+                                <Input
+                                    id="imap-port"
+                                    type="number"
+                                    min={1}
+                                    max={65535}
+                                    value={String(profile.imap.port)}
+                                    onChange={(e) => {
+                                        onChange(["imap", "port"], numberOrEmpty(e.target.valueAsNumber));
+                                        onChange(["_imapEnabled"], true);
+                                    }}
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="imap-username">{STR.username}</Label>
+                                <Input
+                                    id="imap-username"
+                                    value={profile.imap.username}
+                                    onChange={(e) => {
+                                        onChange(["imap", "username"], e.target.value);
+                                        onChange(["_imapEnabled"], true);
+                                    }}
+                                />
+                            </div>
+                            <PasswordField
+                                id="imap-password"
+                                label={STR.password}
+                                edited={!!profile._imapPwdEdited}
+                                onChange={(v) => {
+                                    onChange(["imap", "password"], v);
+                                    onChange(["_imapEnabled"], true);
+                                }}
+                                onEdited={(f) => onChange(["_imapPwdEdited"], f)}
                             />
-                            <span className="text-sm">{STR.sslShort}</span>
-                        </label>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!imapLooksValid(profile)}
-                            onClick={() => onTest("imap")}
-                        >
-                            Test IMAP
-                        </Button>
-                        <TestBadge outcome={profile._imapTest} />
-                    </div>
-                </div>
-                {!imapEnabled && (
-                    <p id="imap-disabled-hint" className="text-xs text-muted-foreground">
-                        {STR.imapHint}
-                    </p>
-                )}
-            </fieldset>
+                            <div className="flex items-end gap-6 pt-2">
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        checked={profile.imap.useSSL}
+                                        onCheckedChange={(v) => onChange(["imap", "useSSL"], !!v)}
+                                    />
+                                    <span className="text-sm">{STR.sslShort}</span>
+                                </label>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={!imapLooksValid(profile)}
+                                    onClick={() => onTest("imap")}
+                                >
+                                    Test IMAP
+                                </Button>
+                                <TestBadge outcome={profile._imapTest} />
+                            </div>
+                        </div>
+                        {!imapEnabled && (
+                            <p id="imap-disabled-hint" className="text-xs text-muted-foreground">
+                                {STR.imapHint}
+                            </p>
+                        )}
+                    </fieldset>
 
-            <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
-                <SectionLegend>{STR.popLegend}</SectionLegend>
-                <div className="flex items-center justify-between">
-                    <div className="text-sm text-muted-foreground">{STR.popEnableCopy}</div>
-                    <Switch
-                        checked={popEnabled}
-                        onCheckedChange={(v) => {
-                            onChange(["_popEnabled"], !!v);
-                            if (v) onChange(["_imapEnabled"], false);
-                        }}
-                        aria-label="Enable POP"
-                    />
-                </div>
-                <div
-                    className={cn("grid gap-2 md:grid-cols-2", !popEnabled && "opacity-60")}
-                    aria-disabled={!popEnabled}
-                    aria-describedby="pop-disabled-hint"
-                >
-                    <div>
-                        <Label htmlFor="pop-host">{STR.host}</Label>
-                        <Input
-                            id="pop-host"
-                            value={profile.pop.host}
-                            onChange={(e) => {
-                                onChange(["pop", "host"], e.target.value);
-                                onChange(["_popEnabled"], true);
-                            }}
-                            placeholder="pop.example.com"
-                        />
-                    </div>
-                    <div>
-                        <Label htmlFor="pop-port">{STR.port}</Label>
-                        <Input
-                            id="pop-port"
-                            type="number"
-                            min={1}
-                            max={65535}
-                            value={String(profile.pop.port)}
-                            onChange={(e) => {
-                                onChange(["pop", "port"], numberOrEmpty(e.target.valueAsNumber));
-                                onChange(["_popEnabled"], true);
-                            }}
-                        />
-                    </div>
-                    <div>
-                        <Label htmlFor="pop-username">{STR.username}</Label>
-                        <Input
-                            id="pop-username"
-                            value={profile.pop.username}
-                            onChange={(e) => {
-                                onChange(["pop", "username"], e.target.value);
-                                onChange(["_popEnabled"], true);
-                            }}
-                        />
-                    </div>
-                    <PasswordField
-                        id="pop-password"
-                        label={STR.password}
-                        edited={!!profile._popPwdEdited}
-                        onChange={(v) => {
-                            onChange(["pop", "password"], v);
-                            onChange(["_popEnabled"], true);
-                        }}
-                        onEdited={(f) => onChange(["_popPwdEdited"], f)}
-                    />
-                    <div className="flex items-end gap-6 pt-2">
-                        <label className="flex items-center gap-2">
-                            <Checkbox
-                                checked={profile.pop.useSSL}
-                                onCheckedChange={(v) => onChange(["pop", "useSSL"], !!v)}
+                    <fieldset className="min-w-0 space-y-4 rounded-xl border p-4">
+                        <SectionLegend>{STR.popLegend}</SectionLegend>
+                        <div className="flex items-center justify-between">
+                            <div className="text-sm text-muted-foreground">{STR.popEnableCopy}</div>
+                            <Switch
+                                checked={popEnabled}
+                                onCheckedChange={(v) => {
+                                    onChange(["_popEnabled"], !!v);
+                                    if (v) onChange(["_imapEnabled"], false);
+                                }}
+                                aria-label="Enable POP"
                             />
-                            <span className="text-sm">{STR.sslShort}</span>
-                        </label>
-                        <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={!popLooksValid(profile)}
-                            onClick={() => onTest("pop")}
+                        </div>
+                        <div
+                            className={cn("grid gap-2 md:grid-cols-2", !popEnabled && "opacity-60")}
+                            aria-disabled={!popEnabled}
+                            aria-describedby="pop-disabled-hint"
                         >
-                            Test POP
-                        </Button>
-                        <TestBadge outcome={profile._popTest} />
-                    </div>
-                </div>
-                {!popEnabled && (
-                    <p id="pop-disabled-hint" className="text-xs text-muted-foreground">
-                        {STR.popHint}
-                    </p>
-                )}
-            </fieldset>
-
-            <fieldset className="min-w-0 space-y-2 rounded-xl border p-4">
-                <SectionLegend>{STR.statusLegend}</SectionLegend>
-                <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2">
-                        <Switch
-                            checked={profile.enabled}
-                            onCheckedChange={(v) => onChange(["enabled"], !!v)}
-                        />
-                        <span className="text-sm">{STR.enabled}</span>
-                    </label>
-                    <div className="text-xs text-muted-foreground">
-                        If disabled, this purpose will queue messages but not send.
-                    </div>
-                </div>
-            </fieldset>
+                            <div>
+                                <Label htmlFor="pop-host">{STR.host}</Label>
+                                <Input
+                                    id="pop-host"
+                                    value={profile.pop.host}
+                                    onChange={(e) => {
+                                        onChange(["pop", "host"], e.target.value);
+                                        onChange(["_popEnabled"], true);
+                                    }}
+                                    placeholder="pop.example.com"
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="pop-port">{STR.port}</Label>
+                                <Input
+                                    id="pop-port"
+                                    type="number"
+                                    min={1}
+                                    max={65535}
+                                    value={String(profile.pop.port)}
+                                    onChange={(e) => {
+                                        onChange(["pop", "port"], numberOrEmpty(e.target.valueAsNumber));
+                                        onChange(["_popEnabled"], true);
+                                    }}
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor="pop-username">{STR.username}</Label>
+                                <Input
+                                    id="pop-username"
+                                    value={profile.pop.username}
+                                    onChange={(e) => {
+                                        onChange(["pop", "username"], e.target.value);
+                                        onChange(["_popEnabled"], true);
+                                    }}
+                                />
+                            </div>
+                            <PasswordField
+                                id="pop-password"
+                                label={STR.password}
+                                edited={!!profile._popPwdEdited}
+                                onChange={(v) => {
+                                    onChange(["pop", "password"], v);
+                                    onChange(["_popEnabled"], true);
+                                }}
+                                onEdited={(f) => onChange(["_popPwdEdited"], f)}
+                            />
+                            <div className="flex items-end gap-6 pt-2">
+                                <label className="flex items-center gap-2">
+                                    <Checkbox
+                                        checked={profile.pop.useSSL}
+                                        onCheckedChange={(v) => onChange(["pop", "useSSL"], !!v)}
+                                    />
+                                    <span className="text-sm">{STR.sslShort}</span>
+                                </label>
+                                <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={!popLooksValid(profile)}
+                                    onClick={() => onTest("pop")}
+                                >
+                                    Test POP
+                                </Button>
+                                <TestBadge outcome={profile._popTest} />
+                            </div>
+                        </div>
+                        {!popEnabled && (
+                            <p id="pop-disabled-hint" className="text-xs text-muted-foreground">
+                                {STR.popHint}
+                            </p>
+                        )}
+                    </fieldset>
+                            </>
+                        ),
+                    },
+                    {
+                        key: "dkim",
+                        label: "Domain authentication (DKIM)",
+                        description: "Check that the DKIM record for your sending domain is published in DNS.",
+                        children: dkimSection,
+                    },
+                ]}
+            />
         </div>
     );
 }

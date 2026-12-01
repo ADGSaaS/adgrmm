@@ -28,6 +28,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { TabsContent } from "@/components/ui/tabs";
+import { SectionTabs } from "@/components/section-tabs";
 import { Separator } from "@/components/ui/separator";
 import {
     Palette,
@@ -659,282 +660,55 @@ export default function BrandingTab({ push }: BrandingTabProps) {
                 </CardHeader>
 
                 <CardContent className="space-y-6 p-0">
-                    {/* Row 1 — Colors | Header Preview (NO top bar preview) */}
-                    <PairRow>
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base flex items-center gap-2">
-                                    <Palette className="h-4 w-4" />
-                                    Colors
-                                </CardTitle>
-                                <CardDescription>Define primary & secondary tokens. These drive CSS variables used by shadcn/ui and Tailwind utilities.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <ColorPicker
-                                        label="Primary Color"
-                                        value={primaryColor}
-                                        onChange={setPrimaryColor}
-                                        error={errors.primary}
-                                    />
-                                    <ColorPicker
-                                        label="Secondary Color"
-                                        value={secondaryColor}
-                                        onChange={setSecondaryColor}
-                                        error={errors.secondary}
-                                    />
-                                </div>
-                                <p className="text-xs text-muted-foreground flex items-start gap-2">
-                                    <MonitorSmartphone className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                                    Use the droplet to sample any visible pixel on the page. If unsupported, the OS color dialog opens instead.
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        {/* Header preview WITHOUT top bar (top bar color is not adjustable) */}
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Header Preview</CardTitle>
-                                <CardDescription>Demonstrates logo swap and components using your colors (no top bar shown).</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="rounded-md border p-4">
-                                    <div className="flex items-center gap-3 mb-4">
-                                        <picture>
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <source srcSet={safeImageSrc(logoDarkUrl) || ""} media="(prefers-color-scheme: dark)" />
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <img
-                                                src={
-                                                    safeImageSrc(logoLightUrl) ||
-                                                    safeImageSrc(logoDarkUrl) ||
-                                                    "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
-                                                }
-                                                alt="Logo preview"
-                                                className="h-7 w-auto object-contain"
+                    <SectionTabs
+                        pageKey="admin.branding"
+                        sections={[
+                        {
+                            key: "colours",
+                            label: "Colours",
+                            description: "Primary and secondary colours that drive the theme, with a live header preview.",
+                            children: (
+                                <>
+                            <PairRow>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base flex items-center gap-2">
+                                            <Palette className="h-4 w-4" />
+                                            Colors
+                                        </CardTitle>
+                                        <CardDescription>Define primary & secondary tokens. These drive CSS variables used by shadcn/ui and Tailwind utilities.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                            <ColorPicker
+                                                label="Primary Color"
+                                                value={primaryColor}
+                                                onChange={setPrimaryColor}
+                                                error={errors.primary}
                                             />
-                                        </picture>
-                                        <span className="text-sm opacity-90">ADG RMM</span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <button
-                                            className="rounded-md px-3 py-2 text-sm font-medium"
-                                            style={{ background: primaryColor, color: "#fff" }}
-                                        >
-                                            Primary
-                                        </button>
-                                        <button
-                                            className="rounded-md px-3 py-2 text-sm font-medium"
-                                            style={{ background: secondaryColor, color: "#111" }}
-                                        >
-                                            Secondary
-                                        </button>
-                                    </div>
-                                    <div className="mt-4 grid gap-2">
-                                        <div className="h-2 w-48 rounded" style={{ background: primaryColor }} />
-                                        <div className="h-2 w-40 rounded" style={{ background: secondaryColor }} />
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </PairRow>
-
-                    {/* Row 2 — Logos | Logos Preview */}
-                    <PairRow>
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base flex items-center gap-2">
-                                    <ImageIcon className="h-4 w-4" />
-                                    Logos
-                                </CardTitle>
-                                <CardDescription>Upload or paste URLs for light/dark logos. The app picks the right logo based on theme.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4">
-                                {/* Light logo */}
-                                <div className="grid gap-2">
-                                    <label className="text-sm">Light Logo</label>
-                                    <div className="grid grid-cols-[1fr_auto] gap-2">
-                                        <Input
-                                            value={logoLightUrl}
-                                            onChange={(e) => setLogoLightUrl(e.target.value)}
-                                            placeholder="https://cdn.example.com/logo-light.svg"
-                                            aria-label="Light logo URL"
-                                        />
-                                        <div className="flex items-center">
-                                            <input
-                                                ref={lightInputRef}
-                                                type="file"
-                                                accept={ACCEPTED_IMAGE_TYPES}
-                                                className="hidden"
-                                                onChange={(e) => onUpload("light", e.target.files?.[0] ?? null)}
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                disabled={uploadingLight}
-                                                onClick={() => lightInputRef.current?.click()}
-                                            >
-                                                {uploadingLight ? "Uploading…" : "Upload"}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* Dark logo */}
-                                <div className="grid gap-2">
-                                    <label className="text-sm">Dark Logo</label>
-                                    <div className="grid grid-cols-[1fr_auto] gap-2">
-                                        <Input
-                                            value={logoDarkUrl}
-                                            onChange={(e) => setLogoDarkUrl(e.target.value)}
-                                            placeholder="https://cdn.example.com/logo-dark.svg"
-                                            aria-label="Dark logo URL"
-                                        />
-                                        <div className="flex items-center">
-                                            <input
-                                                ref={darkInputRef}
-                                                type="file"
-                                                accept={ACCEPTED_IMAGE_TYPES}
-                                                className="hidden"
-                                                onChange={(e) => onUpload("dark", e.target.files?.[0] ?? null)}
-                                            />
-                                            <Button
-                                                type="button"
-                                                variant="outline"
-                                                disabled={uploadingDark}
-                                                onClick={() => darkInputRef.current?.click()}
-                                            >
-                                                {uploadingDark ? "Uploading…" : "Upload"}
-                                            </Button>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <p className="text-xs text-muted-foreground flex items-start gap-2">
-                                    <ImagePlus className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                                    Prefer SVGs with transparent backgrounds for crisp rendering across DPIs.
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        {/* Logos Preview — side by side */}
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Logos Preview</CardTitle>
-                                <CardDescription>
-                                    Side by side with theme-accurate backgrounds. Light sits on the light background; Dark sits on the dark background.
-                                </CardDescription>
-                            </CardHeader>
-                            <CardContent className="h-full">
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-full">
-                                    {/* Light tile */}
-                                    <div className="rounded-md border p-4 flex flex-col">
-                                        <div className="text-sm font-medium mb-2">Light</div>
-                                        <div
-                                            className="flex-1 rounded-md border grid place-items-center overflow-hidden"
-                                            style={{ background: "#ffffff" }}
-                                        >
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <img
-                                                src={
-                                                    safeImageSrc(logoLightUrl) ||
-                                                    safeImageSrc(logoDarkUrl) ||
-                                                    "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
-                                                }
-                                                alt="Light logo preview"
-                                                className="w-auto object-contain max-h-24 md:max-h-28 lg:max-h-40 max-w-[90%]"
+                                            <ColorPicker
+                                                label="Secondary Color"
+                                                value={secondaryColor}
+                                                onChange={setSecondaryColor}
+                                                error={errors.secondary}
                                             />
                                         </div>
-                                    </div>
+                                        <p className="text-xs text-muted-foreground flex items-start gap-2">
+                                            <MonitorSmartphone className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                                            Use the droplet to sample any visible pixel on the page. If unsupported, the OS color dialog opens instead.
+                                        </p>
+                                    </CardContent>
+                                </Card>
 
-                                    {/* Dark tile */}
-                                    <div className="rounded-md border p-4 flex flex-col dark">
-                                        <div className="text-sm font-medium mb-2">Dark</div>
-                                        <div
-                                            className="flex-1 rounded-md border grid place-items-center overflow-hidden"
-                                            style={{ background: "hsl(var(--background))" }}
-                                        >
-                                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                                            <img
-                                                src={
-                                                    safeImageSrc(logoDarkUrl) ||
-                                                    safeImageSrc(logoLightUrl) ||
-                                                    "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
-                                                }
-                                                alt="Dark logo preview"
-                                                className="w-auto object-contain max-h-24 md:max-h-28 lg:max-h-40 max-w-[90%]"
-                                            />
-                                        </div>
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </PairRow>
-
-                    {/* Row 3 — Login Background | Login Page Preview */}
-                    <PairRow>
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base flex items-center gap-2">
-                                    <ImageIcon className="h-4 w-4" />
-                                    Login Background
-                                </CardTitle>
-                                <CardDescription>Set the image behind the login card. We apply a subtle overlay for readability.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                                <label className="text-sm">Login Background URL</label>
-                                <div className="grid grid-cols-[1fr_auto] gap-2">
-                                    <Input
-                                        value={loginBackgroundUrl}
-                                        onChange={(e) => setLoginBackgroundUrl(e.target.value)}
-                                        placeholder="https://cdn.example.com/login-bg.jpg"
-                                        aria-label="Login background URL"
-                                    />
-                                    <div className="flex items-center">
-                                        <input
-                                            ref={loginBgInputRef}
-                                            type="file"
-                                            accept={ACCEPTED_IMAGE_TYPES}
-                                            className="hidden"
-                                            onChange={(e) => onUpload("loginBg", e.target.files?.[0] ?? null)}
-                                        />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            disabled={uploadingLoginBg}
-                                            onClick={() => loginBgInputRef.current?.click()}
-                                        >
-                                            {uploadingLoginBg ? "Uploading…" : "Upload"}
-                                        </Button>
-                                    </div>
-                                </div>
-                                <p className="text-xs text-muted-foreground">
-                                    Use a large image (e.g., 1920×1080) to avoid pixelation on wide screens.
-                                </p>
-                            </CardContent>
-                        </Card>
-
-                        {/* Login preview */}
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Login Page Preview</CardTitle>
-                                <CardDescription>Shows background coverage and primary-colored submit button.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <div
-                                    className="rounded-md border overflow-hidden relative"
-                                    style={{
-                                        height: 220,
-                                        backgroundColor: "var(--background)",
-                                        backgroundImage: loginBackgroundUrl ? `url(${loginBackgroundUrl})` : undefined,
-                                        backgroundSize: "cover",
-                                        backgroundPosition: "center",
-                                    }}
-                                >
-                                    {loginBackgroundUrl && <div className="absolute inset-0 bg-black/30" />}
-                                    <div className="absolute inset-0 flex items-center justify-center p-4">
-                                        <div className="w-full max-w-[260px] rounded-xl border bg-card/90 backdrop-blur p-4 shadow">
-                                            <div className="flex items-center gap-2 mb-3">
+                                {/* Header preview WITHOUT top bar (top bar color is not adjustable) */}
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Header Preview</CardTitle>
+                                        <CardDescription>Demonstrates logo swap and components using your colors (no top bar shown).</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <div className="rounded-md border p-4">
+                                            <div className="flex items-center gap-3 mb-4">
                                                 <picture>
                                                     {/* eslint-disable-next-line @next/next/no-img-element */}
                                                     <source srcSet={safeImageSrc(logoDarkUrl) || ""} media="(prefers-color-scheme: dark)" />
@@ -946,152 +720,423 @@ export default function BrandingTab({ push }: BrandingTabProps) {
                                                             "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
                                                         }
                                                         alt="Logo preview"
-                                                        className="h-6 w-auto object-contain"
+                                                        className="h-7 w-auto object-contain"
                                                     />
                                                 </picture>
-                                                <span className="text-sm opacity-80">ADG RMM</span>
+                                                <span className="text-sm opacity-90">ADG RMM</span>
                                             </div>
-                                            <div className="space-y-2">
-                                                <div className="h-9 rounded bg-muted" />
-                                                <div className="h-9 rounded bg-muted" />
-                                                <div className="h-9 rounded" style={{ background: primaryColor }} />
+                                            <div className="flex items-center gap-2">
+                                                <button
+                                                    className="rounded-md px-3 py-2 text-sm font-medium"
+                                                    style={{ background: primaryColor, color: "#fff" }}
+                                                >
+                                                    Primary
+                                                </button>
+                                                <button
+                                                    className="rounded-md px-3 py-2 text-sm font-medium"
+                                                    style={{ background: secondaryColor, color: "#111" }}
+                                                >
+                                                    Secondary
+                                                </button>
+                                            </div>
+                                            <div className="mt-4 grid gap-2">
+                                                <div className="h-2 w-48 rounded" style={{ background: primaryColor }} />
+                                                <div className="h-2 w-40 rounded" style={{ background: secondaryColor }} />
                                             </div>
                                         </div>
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </PairRow>
+                                    </CardContent>
+                                </Card>
+                            </PairRow>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "logos",
+                            label: "Logos and favicon",
+                            description: "The logos shown in the app and on documents, and the browser tab icon.",
+                            children: (
+                                <>
+                            <PairRow>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base flex items-center gap-2">
+                                            <ImageIcon className="h-4 w-4" />
+                                            Logos
+                                        </CardTitle>
+                                        <CardDescription>Upload or paste URLs for light/dark logos. The app picks the right logo based on theme.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="space-y-4">
+                                        {/* Light logo */}
+                                        <div className="grid gap-2">
+                                            <label className="text-sm">Light Logo</label>
+                                            <div className="grid grid-cols-[1fr_auto] gap-2">
+                                                <Input
+                                                    value={logoLightUrl}
+                                                    onChange={(e) => setLogoLightUrl(e.target.value)}
+                                                    placeholder="https://cdn.example.com/logo-light.svg"
+                                                    aria-label="Light logo URL"
+                                                />
+                                                <div className="flex items-center">
+                                                    <input
+                                                        ref={lightInputRef}
+                                                        type="file"
+                                                        accept={ACCEPTED_IMAGE_TYPES}
+                                                        className="hidden"
+                                                        onChange={(e) => onUpload("light", e.target.files?.[0] ?? null)}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        disabled={uploadingLight}
+                                                        onClick={() => lightInputRef.current?.click()}
+                                                    >
+                                                        {uploadingLight ? "Uploading…" : "Upload"}
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        </div>
 
-                    {/* Row 4 — Favicon | Favicon Preview */}
-                    <PairRow>
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base flex items-center gap-2">
-                                    <FaviconIcon className="h-4 w-4" />
-                                    Favicon
-                                </CardTitle>
-                                <CardDescription>Upload a .ico or paste a URL. A default favicon is used if none is set.</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-3">
-                                <label className="text-sm">Favicon URL (.ico)</label>
-                                <div className="grid grid-cols-[1fr_auto] gap-2">
-                                    <Input
-                                        value={faviconUrl}
-                                        onChange={(e) => setFaviconUrl(e.target.value)}
-                                        placeholder="https://cdn.example.com/favicon.ico"
-                                        aria-label="Favicon URL"
-                                    />
-                                    <div className="flex items-center">
-                                        <input
-                                            ref={faviconInputRef}
-                                            type="file"
-                                            accept={ACCEPTED_FAVICON_TYPES}
-                                            className="hidden"
-                                            onChange={(e) => onUploadFavicon(e.target.files?.[0] ?? null)}
-                                        />
-                                        <Button
-                                            type="button"
-                                            variant="outline"
-                                            disabled={uploadingFavicon}
-                                            onClick={() => faviconInputRef.current?.click()}
+                                        {/* Dark logo */}
+                                        <div className="grid gap-2">
+                                            <label className="text-sm">Dark Logo</label>
+                                            <div className="grid grid-cols-[1fr_auto] gap-2">
+                                                <Input
+                                                    value={logoDarkUrl}
+                                                    onChange={(e) => setLogoDarkUrl(e.target.value)}
+                                                    placeholder="https://cdn.example.com/logo-dark.svg"
+                                                    aria-label="Dark logo URL"
+                                                />
+                                                <div className="flex items-center">
+                                                    <input
+                                                        ref={darkInputRef}
+                                                        type="file"
+                                                        accept={ACCEPTED_IMAGE_TYPES}
+                                                        className="hidden"
+                                                        onChange={(e) => onUpload("dark", e.target.files?.[0] ?? null)}
+                                                    />
+                                                    <Button
+                                                        type="button"
+                                                        variant="outline"
+                                                        disabled={uploadingDark}
+                                                        onClick={() => darkInputRef.current?.click()}
+                                                    >
+                                                        {uploadingDark ? "Uploading…" : "Upload"}
+                                                    </Button>
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        <p className="text-xs text-muted-foreground flex items-start gap-2">
+                                            <ImagePlus className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                                            Prefer SVGs with transparent backgrounds for crisp rendering across DPIs.
+                                        </p>
+                                    </CardContent>
+                                </Card>
+
+                                {/* Logos Preview — side by side */}
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Logos Preview</CardTitle>
+                                        <CardDescription>
+                                            Side by side with theme-accurate backgrounds. Light sits on the light background; Dark sits on the dark background.
+                                        </CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="h-full">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-full">
+                                            {/* Light tile */}
+                                            <div className="rounded-md border p-4 flex flex-col">
+                                                <div className="text-sm font-medium mb-2">Light</div>
+                                                <div
+                                                    className="flex-1 rounded-md border grid place-items-center overflow-hidden"
+                                                    style={{ background: "#ffffff" }}
+                                                >
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={
+                                                            safeImageSrc(logoLightUrl) ||
+                                                            safeImageSrc(logoDarkUrl) ||
+                                                            "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                                                        }
+                                                        alt="Light logo preview"
+                                                        className="w-auto object-contain max-h-24 md:max-h-28 lg:max-h-40 max-w-[90%]"
+                                                    />
+                                                </div>
+                                            </div>
+
+                                            {/* Dark tile */}
+                                            <div className="rounded-md border p-4 flex flex-col dark">
+                                                <div className="text-sm font-medium mb-2">Dark</div>
+                                                <div
+                                                    className="flex-1 rounded-md border grid place-items-center overflow-hidden"
+                                                    style={{ background: "hsl(var(--background))" }}
+                                                >
+                                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                    <img
+                                                        src={
+                                                            safeImageSrc(logoDarkUrl) ||
+                                                            safeImageSrc(logoLightUrl) ||
+                                                            "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                                                        }
+                                                        alt="Dark logo preview"
+                                                        className="w-auto object-contain max-h-24 md:max-h-28 lg:max-h-40 max-w-[90%]"
+                                                    />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            </PairRow>
+
+                            <PairRow>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base flex items-center gap-2">
+                                            <FaviconIcon className="h-4 w-4" />
+                                            Favicon
+                                        </CardTitle>
+                                        <CardDescription>Upload a .ico or paste a URL. A default favicon is used if none is set.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="space-y-3">
+                                        <label className="text-sm">Favicon URL (.ico)</label>
+                                        <div className="grid grid-cols-[1fr_auto] gap-2">
+                                            <Input
+                                                value={faviconUrl}
+                                                onChange={(e) => setFaviconUrl(e.target.value)}
+                                                placeholder="https://cdn.example.com/favicon.ico"
+                                                aria-label="Favicon URL"
+                                            />
+                                            <div className="flex items-center">
+                                                <input
+                                                    ref={faviconInputRef}
+                                                    type="file"
+                                                    accept={ACCEPTED_FAVICON_TYPES}
+                                                    className="hidden"
+                                                    onChange={(e) => onUploadFavicon(e.target.files?.[0] ?? null)}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    disabled={uploadingFavicon}
+                                                    onClick={() => faviconInputRef.current?.click()}
+                                                >
+                                                    {uploadingFavicon ? "Uploading…" : "Upload .ico"}
+                                                </Button>
+                                            </div>
+                                        </div>
+
+                                        <p className="text-xs text-muted-foreground flex items-start gap-2">
+                                            <InfoIcon className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+                                            Must be an .ico file for upload. You may also link to an external .ico via URL.
+                                        </p>
+                                    </CardContent>
+                                </Card>
+
+                                {/* Favicon preview */}
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Favicon Preview</CardTitle>
+                                        <CardDescription>Scaled similarly to a browser tab icon.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        {faviconUrl ? (
+                                            <div className="flex items-center gap-3">
+                                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                <img src={safeImageSrc(faviconUrl)} alt="favicon" width={24} height={24} className="rounded" />
+                                                <code className="text-xs break-all">{faviconUrl}</code>
+                                            </div>
+                                        ) : (
+                                            <p className="text-sm text-muted-foreground">
+                                                No favicon set — the application will use its default until you upload or link one.
+                                            </p>
+                                        )}
+                                    </CardContent>
+                                </Card>
+                            </PairRow>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "login",
+                            label: "Login page",
+                            description: "The background and look of the sign-in page.",
+                            children: (
+                                <>
+                            <PairRow>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base flex items-center gap-2">
+                                            <ImageIcon className="h-4 w-4" />
+                                            Login Background
+                                        </CardTitle>
+                                        <CardDescription>Set the image behind the login card. We apply a subtle overlay for readability.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent className="space-y-3">
+                                        <label className="text-sm">Login Background URL</label>
+                                        <div className="grid grid-cols-[1fr_auto] gap-2">
+                                            <Input
+                                                value={loginBackgroundUrl}
+                                                onChange={(e) => setLoginBackgroundUrl(e.target.value)}
+                                                placeholder="https://cdn.example.com/login-bg.jpg"
+                                                aria-label="Login background URL"
+                                            />
+                                            <div className="flex items-center">
+                                                <input
+                                                    ref={loginBgInputRef}
+                                                    type="file"
+                                                    accept={ACCEPTED_IMAGE_TYPES}
+                                                    className="hidden"
+                                                    onChange={(e) => onUpload("loginBg", e.target.files?.[0] ?? null)}
+                                                />
+                                                <Button
+                                                    type="button"
+                                                    variant="outline"
+                                                    disabled={uploadingLoginBg}
+                                                    onClick={() => loginBgInputRef.current?.click()}
+                                                >
+                                                    {uploadingLoginBg ? "Uploading…" : "Upload"}
+                                                </Button>
+                                            </div>
+                                        </div>
+                                        <p className="text-xs text-muted-foreground">
+                                            Use a large image (e.g., 1920×1080) to avoid pixelation on wide screens.
+                                        </p>
+                                    </CardContent>
+                                </Card>
+
+                                {/* Login preview */}
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Login Page Preview</CardTitle>
+                                        <CardDescription>Shows background coverage and primary-colored submit button.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <div
+                                            className="rounded-md border overflow-hidden relative"
+                                            style={{
+                                                height: 220,
+                                                backgroundColor: "var(--background)",
+                                                backgroundImage: loginBackgroundUrl ? `url(${loginBackgroundUrl})` : undefined,
+                                                backgroundSize: "cover",
+                                                backgroundPosition: "center",
+                                            }}
                                         >
-                                            {uploadingFavicon ? "Uploading…" : "Upload .ico"}
-                                        </Button>
-                                    </div>
-                                </div>
+                                            {loginBackgroundUrl && <div className="absolute inset-0 bg-black/30" />}
+                                            <div className="absolute inset-0 flex items-center justify-center p-4">
+                                                <div className="w-full max-w-[260px] rounded-xl border bg-card/90 backdrop-blur p-4 shadow">
+                                                    <div className="flex items-center gap-2 mb-3">
+                                                        <picture>
+                                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                            <source srcSet={safeImageSrc(logoDarkUrl) || ""} media="(prefers-color-scheme: dark)" />
+                                                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                                                            <img
+                                                                src={
+                                                                    safeImageSrc(logoLightUrl) ||
+                                                                    safeImageSrc(logoDarkUrl) ||
+                                                                    "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs="
+                                                                }
+                                                                alt="Logo preview"
+                                                                className="h-6 w-auto object-contain"
+                                                            />
+                                                        </picture>
+                                                        <span className="text-sm opacity-80">ADG RMM</span>
+                                                    </div>
+                                                    <div className="space-y-2">
+                                                        <div className="h-9 rounded bg-muted" />
+                                                        <div className="h-9 rounded bg-muted" />
+                                                        <div className="h-9 rounded" style={{ background: primaryColor }} />
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </CardContent>
+                                </Card>
+                            </PairRow>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "emails",
+                            label: "Emails",
+                            description: "HTML put at the top and bottom of every email.",
+                            children: (
+                                <>
+                            <PairRow>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Email Header HTML</CardTitle>
+                                        <CardDescription>Template snippet injected at the start of outbound emails. Your logo and colour above are used in the shared email frame too; signature, company details and the footer note are set in <a className="underline underline-offset-2" href="/administration?tab=templates">Templates</a> (Shared frame). Leave the stock text unchanged to use the built-in header.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <LabeledTextarea
+                                            label="Email Header HTML"
+                                            value={emailHeader}
+                                            onChange={setEmailHeader}
+                                            rows={8}
+                                        />
+                                    </CardContent>
+                                </Card>
 
-                                <p className="text-xs text-muted-foreground flex items-start gap-2">
-                                    <InfoIcon className="h-3.5 w-3.5 mt-0.5 shrink-0" />
-                                    Must be an .ico file for upload. You may also link to an external .ico via URL.
-                                </p>
-                            </CardContent>
-                        </Card>
+                                <Card className="h-full">
+                                    <CardHeader>
+                                        <CardTitle className="text-base">Email Footer HTML</CardTitle>
+                                        <CardDescription>Footer markup appended to outbound emails.</CardDescription>
+                                    </CardHeader>
+                                    <CardContent>
+                                        <LabeledTextarea
+                                            label="Email Footer HTML"
+                                            value={emailFooter}
+                                            onChange={setEmailFooter}
+                                            rows={8}
+                                        />
+                                    </CardContent>
+                                </Card>
+                            </PairRow>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "css",
+                            label: "Custom CSS",
+                            description: "Advanced overrides and the client portal theme toggle.",
+                            children: (
+                                <>
+                            <Card className="h-full">
+                                <CardHeader>
+                                    <CardTitle className="text-base">Custom CSS</CardTitle>
+                                    <CardDescription>Advanced overrides get injected after the theme variables.</CardDescription>
+                                </CardHeader>
+                                <CardContent className="space-y-4">
+                                    <LabeledTextarea
+                                        label="Custom CSS"
+                                        value={customCss}
+                                        onChange={setCustomCss}
+                                        rows={12}
+                                    />
+                                    <CheckToggle
+                                        label="Allow clients to toggle light/dark theme in portal"
+                                        checked={allowClientThemeToggle}
+                                        onChange={setAllowClientThemeToggle}
+                                    />
+                                </CardContent>
+                            </Card>
+                                </>
+                            ),
+                        },
+                        ]}
+                    />
 
-                        {/* Favicon preview */}
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Favicon Preview</CardTitle>
-                                <CardDescription>Scaled similarly to a browser tab icon.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                {faviconUrl ? (
-                                    <div className="flex items-center gap-3">
-                                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                                        <img src={safeImageSrc(faviconUrl)} alt="favicon" width={24} height={24} className="rounded" />
-                                        <code className="text-xs break-all">{faviconUrl}</code>
-                                    </div>
-                                ) : (
-                                    <p className="text-sm text-muted-foreground">
-                                        No favicon set — the application will use its default until you upload or link one.
-                                    </p>
-                                )}
-                            </CardContent>
-                        </Card>
-                    </PairRow>
-
-                    {/* Row 5 — Email Header HTML | Email Footer HTML */}
-                    <PairRow>
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Email Header HTML</CardTitle>
-                                <CardDescription>Template snippet injected at the start of outbound emails. Your logo and colour above are used in the shared email frame too; signature, company details and the footer note are set in <a className="underline underline-offset-2" href="/administration?tab=templates">Templates</a> (Shared frame). Leave the stock text unchanged to use the built-in header.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <LabeledTextarea
-                                    label="Email Header HTML"
-                                    value={emailHeader}
-                                    onChange={setEmailHeader}
-                                    rows={8}
-                                />
-                            </CardContent>
-                        </Card>
-
-                        <Card className="h-full">
-                            <CardHeader>
-                                <CardTitle className="text-base">Email Footer HTML</CardTitle>
-                                <CardDescription>Footer markup appended to outbound emails.</CardDescription>
-                            </CardHeader>
-                            <CardContent>
-                                <LabeledTextarea
-                                    label="Email Footer HTML"
-                                    value={emailFooter}
-                                    onChange={setEmailFooter}
-                                    rows={8}
-                                />
-                            </CardContent>
-                        </Card>
-                    </PairRow>
-
-                    {/* Row 6 — Custom CSS (full width) */}
-                    <Card className="h-full">
-                        <CardHeader>
-                            <CardTitle className="text-base">Custom CSS</CardTitle>
-                            <CardDescription>Advanced overrides get injected after the theme variables.</CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <LabeledTextarea
-                                label="Custom CSS"
-                                value={customCss}
-                                onChange={setCustomCss}
-                                rows={12}
-                            />
-                            <CheckToggle
-                                label="Allow clients to toggle light/dark theme in portal"
-                                checked={allowClientThemeToggle}
-                                onChange={setAllowClientThemeToggle}
-                            />
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="min-w-0 text-xs text-muted-foreground">
-                                    Images are served from the backend’s <code className="font-mono">/static/uploads</code>.
-                                </p>
-                                <div className="flex flex-wrap gap-2">
-                                    <Button variant="outline" onClick={onResetPreview}>Reset Preview</Button>
-                                    <Button variant="success" onClick={onSave}>Save Branding</Button>
-                                </div>
-                            </div>
-                        </CardContent>
-                    </Card>
+                    {/* One Save for every tab, so it never hides behind a category */}
+                    <div className="rounded-md border bg-card p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="min-w-0 text-xs text-muted-foreground">
+                            Images are served from the backend’s <code className="font-mono">/static/uploads</code>.
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button variant="outline" onClick={onResetPreview}>Reset Preview</Button>
+                            <Button variant="success" onClick={onSave}>Save Branding</Button>
+                        </div>
+                    </div>
+                    </div>
                 </CardContent>
             </Card>
         </TabsContent>
