@@ -558,7 +558,7 @@ write_backend_env() {
     local mode="$1" file="$ADG_HOME/config/adgrmm.env" origins keys data pkg uploads
     origins="$PUBLIC_URL"
     [ -n "${PORTAL_DOMAIN:-}" ] && origins="$origins,https://$PORTAL_DOMAIN"
-    if [ "$mode" = docker ]; then keys=/secrets; data=/data/var; pkg=/opt/adgrmm/agent-packages; else keys="$ADG_HOME/secrets"; data="$ADG_HOME/data/var"; pkg="$ADG_HOME/current/agent-packages"; fi
+    if [ "$mode" = docker ]; then keys=/secrets; data=/data/var; pkg=/opt/adgrmm/agent-packages; else keys="$ADG_HOME/secrets"; data="$ADG_HOME/data/var"; pkg="$(pkg_dir)"; fi
     local ssl=false; [ "$(conf_get DB_SSL)" = true ] && ssl=true
     {
         echo "# Written by the ADG RMM installer. Edit with care; 'install.sh upgrade' keeps this file."
@@ -595,6 +595,141 @@ write_backend_env() {
     chmod 640 "$file"
 }
 
+# ------------------------------------------------------------------ agent package slots
+# The agent packages the server offers live in a folder that belongs to the installation, not to a release, so a candidate or
+# previous build an administrator placed (or that Promote made) survives upgrades and the backend can write to it:
+#   <dir>/<os>/               stable    (the package file and version.json)
+#   <dir>/candidate/<os>/     candidate (same two files)
+#   <dir>/previous/<os>/      previous  (same two files)
+# A release bundle carries a stable build only; it seeds this folder (see seed_agent_packages).
+
+pkg_dir() { printf '%s' "$ADG_HOME/data/agent-packages"; }
+pkg_file() { case "$1" in windows) printf 'adgrmm-agent-windows.zip' ;; linux) printf 'adgrmm-agent-linux-x64.tar.gz' ;; *) return 1 ;; esac; }
+
+# A field of version.json (a flat JSON object written by the build), or nothing.
+pkg_json_field() { sed -n "s/.*\"$2\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$1" 2>/dev/null | head -n 1 | tr -d '[:space:]'; }
+
+# Prints the version of the package in <dir> and succeeds only when it is complete: the package file and version.json are there,
+# the version looks like 1.2.3 and the hash in version.json is the hash of the package (the backend refuses anything else).
+pkg_slot_version() {
+    local d="$1" os="$2" f v h
+    f="$d/$(pkg_file "$os")"
+    [ -f "$f" ] && [ -f "$d/version.json" ] || return 1
+    v="$(pkg_json_field "$d/version.json" version)"
+    h="$(pkg_json_field "$d/version.json" sha256 | tr 'A-F' 'a-f')"
+    [[ "$v" =~ ^[0-9]{1,9}(\.[0-9]{1,9}){0,3}$ ]] || return 1
+    [[ "$h" =~ ^[0-9a-f]{64}$ ]] || return 1
+    [ "$(sha256sum "$f" | awk '{print $1}')" = "$h" ] || return 1
+    printf '%s' "$v"
+}
+
+# Succeeds when version $1 is strictly newer than $2 (numeric per part, so 1.10.0 is newer than 1.9.0).
+pkg_ver_newer() {
+    local -a a b; local i x y
+    IFS=. read -r -a a <<<"$1"; IFS=. read -r -a b <<<"$2"
+    for i in 0 1 2 3; do
+        x=$((10#${a[i]:-0})); y=$((10#${b[i]:-0}))
+        [ "$x" -gt "$y" ] && return 0
+        [ "$x" -lt "$y" ] && return 1
+    done
+    return 1
+}
+
+# Copies the package and its version.json from one slot folder to another so that nothing half written is ever in place: both
+# files go to temporary names first, the copy of the package is checked against the hash in version.json, then the package is
+# renamed into place and version.json last. Any failure leaves what was in the destination as it was.
+pkg_copy_slot() {
+    local src="$1" dest="$2" os="$3" f t1 t2 x
+    f="$(pkg_file "$os")"
+    mkdir -p "$dest" || return 1
+    for x in "$dest"/.*.tmp.*; do if [ -e "$x" ]; then rm -f "$x"; fi; done
+    t1="$dest/.$f.tmp.$$"; t2="$dest/.version.json.tmp.$$"
+    if ! cp "$src/$f" "$t1" || ! cp "$src/version.json" "$t2"; then rm -f "$t1" "$t2"; return 1; fi
+    if [ "$(sha256sum "$t1" | awk '{print $1}')" != "$(pkg_json_field "$t2" sha256 | tr 'A-F' 'a-f')" ]; then rm -f "$t1" "$t2"; return 1; fi
+    mv -f "$t1" "$dest/$f" && mv -f "$t2" "$dest/version.json" || { rm -f "$t1" "$t2"; return 1; }
+}
+
+# Seeds and upgrades the persistent package folder. $1 the release bundle's agent-packages, $2 the persistent folder,
+# $3 the agent-packages folder of the release that was running before (an upgrade from an install that served packages straight
+# from its release folder; empty for a new install), $4 owner (user:group) for the result, optional.
+#   - A new folder is seeded: stable from the previous release's packages when there are any (so the fleet sees no change), else
+#     from the bundle. Candidate and previous builds of the old folder are carried over, once.
+#   - Later, a bundle build strictly newer than stable becomes the new stable and the old stable moves to previous (replacing an
+#     older previous). An equal or older bundle build, a corrupt one, or a missing one changes nothing.
+#   - A stable slot that is missing or fails its hash check is refilled from the bundle when the bundle's build is valid.
+seed_agent_packages() {
+    local bundle="$1" dir="$2" legacy="${3:-}" owner="${4:-}" os s first=0 pv bv lv
+    mkdir -p "$dir" || return 1
+    [ -e "$dir/.seeded" ] || first=1
+    for os in windows linux; do
+        pv="$(pkg_slot_version "$dir/$os" "$os")" || pv=""
+        bv="$(pkg_slot_version "$bundle/$os" "$os")" || bv=""
+        if [ "$first" = 1 ] && [ -n "$legacy" ]; then
+            for s in candidate previous; do
+                if ! pkg_slot_version "$dir/$s/$os" "$os" >/dev/null && lv="$(pkg_slot_version "$legacy/$s/$os" "$os")"; then
+                    if pkg_copy_slot "$legacy/$s/$os" "$dir/$s/$os" "$os"; then info "Kept the $s $os agent build $lv"; fi
+                fi
+            done
+            if [ -z "$pv" ] && lv="$(pkg_slot_version "$legacy/$os" "$os")"; then
+                if pkg_copy_slot "$legacy/$os" "$dir/$os" "$os"; then pv="$lv"; info "Kept the stable $os agent build $lv"; fi
+            fi
+        fi
+        if [ -z "$pv" ]; then
+            if [ -z "$bv" ]; then info "No $os agent package in this release and none in $dir/$os."
+            elif pkg_copy_slot "$bundle/$os" "$dir/$os" "$os"; then info "Stable $os agent build is now $bv"
+            else warn "Could not put the $os agent build $bv in place."; fi
+        elif [ -n "$bv" ] && pkg_ver_newer "$bv" "$pv"; then
+            if pkg_copy_slot "$dir/$os" "$dir/previous/$os" "$os" && pkg_copy_slot "$bundle/$os" "$dir/$os" "$os"; then
+                info "Stable $os agent build $pv -> $bv (the old one is kept as previous)"
+            else warn "Could not update the stable $os agent build; $pv stays."; fi
+        fi
+    done
+    : >"$dir/.seeded"
+    if [ -n "$owner" ]; then chown -R "$owner" "$dir" 2>/dev/null || true; fi
+    return 0
+}
+
+# Upgrade safety: a hard-link copy of the folder (cheap; every change here replaces files, never edits them), put back by a rollback.
+pkg_snapshot() {
+    local dir="$1" snap="$1.pre-upgrade"
+    rm -rf "$snap"
+    [ -d "$dir" ] || return 0
+    cp -al "$dir" "$snap" 2>/dev/null || { rm -rf "$snap"; cp -a "$dir" "$snap"; }
+}
+pkg_restore() {
+    local dir="$1" snap="$1.pre-upgrade"
+    [ -d "$snap" ] || return 0
+    find "$dir" -mindepth 1 -delete 2>/dev/null || true
+    cp -a "$snap/." "$dir/" && rm -rf "$snap"
+}
+pkg_snapshot_drop() { rm -rf "$1.pre-upgrade"; }
+
+# The backend must read the persistent folder: native installs point AGENT_PKG_DIR at it (older installs pointed at the release).
+# Docker installs keep the in-container path and only change the mount (see write_compose).
+pkg_point_env() {
+    local f="$ADG_HOME/config/adgrmm.env" tmp
+    [ -f "$f" ] || return 0
+    [ "${MODE:-}" = native ] || return 0
+    if grep -q '^AGENT_PKG_DIR=' "$f"; then
+        tmp="$(mktemp)"
+        awk -v w="AGENT_PKG_DIR=$(pkg_dir)" '/^AGENT_PKG_DIR=/ {print w; next} {print}' "$f" >"$tmp" && cat "$tmp" >"$f"
+        rm -f "$tmp"
+    else echo "AGENT_PKG_DIR=$(pkg_dir)" >>"$f"; fi
+}
+
+pkg_report() {
+    local os s d v
+    for os in windows linux; do
+        for s in stable candidate previous; do
+            if [ "$s" = stable ]; then d="$(pkg_dir)/$os"; else d="$(pkg_dir)/$s/$os"; fi
+            if v="$(pkg_slot_version "$d" "$os")"; then v="$v"
+            elif [ -e "$d/version.json" ] || [ -e "$d/$(pkg_file "$os")" ]; then v="INVALID (incomplete or hash mismatch)"
+            else v="-"; fi
+            printf '  Agent %-8s %-10s %s\n' "$os" "$s" "$v"
+        done
+    done
+}
+
 # ------------------------------------------------------------------ docker mode
 
 install_docker_engine() {
@@ -614,8 +749,8 @@ dc() { docker compose -f "$ADG_HOME/docker-compose.yml" --env-file "$ADG_HOME/co
 
 write_compose() {
     local ver="$1" edge_publish tls_block="" pg_block="" depends=""
-    mkdir -p "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/data/caddy" "$ADG_HOME/data/caddy-config"
-    chown -R 1000:1000 "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/secrets"
+    mkdir -p "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/data/caddy" "$ADG_HOME/data/caddy-config" "$ADG_HOME/data/agent-packages"
+    chown -R 1000:1000 "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/data/agent-packages" "$ADG_HOME/secrets"
     if [ "$TLS" = 2 ]; then edge_publish="\"$BIND_EDGE:$EDGE_PORT:8080\""; else edge_publish="\"127.0.0.1:$EDGE_PORT:8080\""; fi
     {
         echo "name: $ADG_PROJECT_NAME"
@@ -655,7 +790,7 @@ $depends
       - $ADG_HOME/data/config:/app/config
       - $ADG_HOME/data/var:/data/var
       - $ADG_HOME/secrets:/secrets
-      - $ADG_HOME/current/agent-packages:/opt/adgrmm/agent-packages:ro
+      - $ADG_HOME/data/agent-packages:/opt/adgrmm/agent-packages
       - $ADG_HOME/config:/config:ro
   adg-frontend:
     image: adgrmm-frontend:\${ADG_VERSION}
@@ -721,6 +856,7 @@ emit_caddyfile() {
 
 docker_install() {
     local ver="$1" dir="$2"
+    seed_agent_packages "$dir/agent-packages" "$(pkg_dir)" "" 1000:1000 || warn "The agent packages could not be set up."
     title "Building the containers"
     quiet "Building the API image" docker build -q -f "$dir/docker/Dockerfile.backend" -t "adgrmm-backend:$ver" "$dir"
     quiet "Building the web app image" docker build -q -f "$dir/docker/Dockerfile.frontend" -t "adgrmm-frontend:$ver" "$dir"
@@ -857,6 +993,7 @@ UNIT
 native_install() {
     local ver="$1" dir="$2"
     native_user_and_dirs
+    seed_agent_packages "$dir/agent-packages" "$(pkg_dir)" "" adgrmm:adgrmm || warn "The agent packages could not be set up."
     [ "$DB_MODE" = local ] && install_postgres_native
     [ "$TLS" = 2 ] || install_caddy_native
     link_release_data "$dir"
@@ -1099,6 +1236,12 @@ cmd_upgrade() {
     ok "Database backed up to $dump"
 
     apply_placeholders "$new_dir" "$MODE"
+    # Agent packages: the folder is kept between releases. Snapshot it so a rollback puts the slots back as they were, then let
+    # the new bundle seed it (a first time from the old release's packages) before anything is switched over.
+    PKG_DIR_NOW="$(pkg_dir)"; PKG_SNAPSHOT=0
+    if [ -d "$PKG_DIR_NOW" ]; then pkg_snapshot "$PKG_DIR_NOW" && PKG_SNAPSHOT=1; fi
+    seed_agent_packages "$new_dir/agent-packages" "$PKG_DIR_NOW" "$old_dir/agent-packages" "$([ "$MODE" = native ] && echo adgrmm:adgrmm || echo 1000:1000)" || warn "The agent packages could not be updated."
+    pkg_point_env
     if [ "$RECONFIGURE" = 1 ]; then
         write_backend_env "$MODE"
         if [ "$TLS" != 2 ]; then
@@ -1122,6 +1265,7 @@ cmd_upgrade() {
     fi
     if wait_healthy && wait_web; then
         conf_set VERSION "$RELEASE_VERSION"
+        pkg_snapshot_drop "$PKG_DIR_NOW"
         ok "ADG RMM is now $RELEASE_VERSION"
         prune_releases
     else
@@ -1133,6 +1277,8 @@ rollback() {
     local old_dir="$1" dump="$2"
     warn "The new version did not come up. Going back to $CURRENT_VERSION."
     ln -sfn "$old_dir" "$ADG_HOME/current"
+    # The package slots go back to how they were before the upgrade.
+    if [ "${PKG_SNAPSHOT:-0}" = 1 ]; then pkg_restore "$PKG_DIR_NOW" || warn "The agent package folder could not be restored; the earlier copy is in $PKG_DIR_NOW.pre-upgrade."; fi
     if [ "$MODE" = docker ]; then
         write_compose "$CURRENT_VERSION"; dc up -d >>"$LOG" 2>&1 || true
     else
@@ -1212,6 +1358,7 @@ cmd_status() {
     if curl -fsS --max-time 8 -o /dev/null "http://127.0.0.1:$EDGE_PORT/login" 2>/dev/null; then ok "Web app answers"; else warn "Web app does not answer on port $EDGE_PORT"; bad=1; fi
     if curl -fsS --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null || curl -fsSk --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null; then ok "$PUBLIC_URL is reachable from this server"; else warn "$PUBLIC_URL is not reachable from this server (DNS, firewall, certificate or proxy)"; fi
     [ -s "$ADG_HOME/secrets/data-encryption.key" ] && ok "Data encryption key present" || warn "Data encryption key is missing"
+    say "Agent packages ($(pkg_dir)):"; pkg_report
     printf '  Disk free on %s: %s\n' "$ADG_HOME" "$(df -h "$ADG_HOME" | awk 'NR==2 {print $4}')"
     [ "$WITH_LOGS" = 1 ] && support_bundle
     return "$bad"
@@ -1252,7 +1399,7 @@ cmd_uninstall() {
     local purge=0
     if [ -n "$PURGE" ]; then purge="$PURGE"
     else
-        say "Your data is the database, uploaded files and the two key files in $ADG_HOME/secrets."
+        say "Your data is the database, uploaded files, the agent package slots and the two key files in $ADG_HOME/secrets."
         if ask_yn "Keep your data so you can reinstall later?" y; then purge=0; else purge=1; fi
     fi
     if [ "$purge" = 1 ]; then
@@ -1325,4 +1472,5 @@ main() {
     esac
 }
 
-main "$@"
+# ADG_INSTALL_SOURCE_ONLY lets the tests load the functions without running anything.
+[ -n "${ADG_INSTALL_SOURCE_ONLY:-}" ] || main "$@"

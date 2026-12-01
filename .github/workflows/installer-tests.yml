@@ -1,0 +1,22 @@
+# Tests the installer's agent package folder logic (seeding, upgrades, migration, rollback) against fake folders. Nothing is installed.
+name: Installer tests
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "installer-test-*"
+
+permissions:
+  contents: read
+
+jobs:
+  agent-slots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax check
+        run: bash -n install/install.sh
+      - name: Agent package slots
+        run: bash install/test/agent-slots.test.sh
