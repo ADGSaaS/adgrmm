@@ -15,6 +15,8 @@ Do the setup in Parts A to D first. Every later section assumes that setup is do
 | An email mailbox you can use for SMTP (optional but several tests need it) | Part D |
 | A Slack or Teams workspace and a Microsoft 365 test tenant (optional) | Only the sections that say so |
 
+Long settings pages in Administration are split into **category tabs** under the page title (for example SMTP has Sending, Receiving and Domain authentication). Where a step says "the Agents page, Releases tab", click that tab. The address bar shows the open tab (`?section=...`), so you can bookmark or share it, and the page reopens on the tab you used last.
+
 Take a **snapshot** of each virtual machine before you start. If something goes wrong you can go back to a clean state and test again.
 
 If a section needs something you don't have, mark it **Skipped** and say why.
@@ -190,7 +192,7 @@ Do Parts A to D first. Each section lists what it needs beyond that.
 Needs: A developer. A real failed update has to be forced on a Windows PC, and only the newest agent build reports it (older agents say nothing). A tester can only check the places where a failure would appear.
 Steps:
 1. Sign in to https://console.example.com as an Owner.
-2. Open Administration > Infrastructure > Agents and read the "Agent updates" box. Note whether "Offer new agent versions to devices automatically" is on.
+2. Open Administration > Infrastructure > Agents (Install keys and updates tab) and read the "Agent updates" box. Note whether "Offer new agent versions to devices automatically" is on.
 3. In the left menu open Automation > Scripts and automation, then the "Failures" tab.
 4. Look for any row whose type is "Agent update".
 5. If a developer has forced a failed update on a test PC, wait for that PC's next check-in (a few minutes), then reload the Failures tab and the Agents page.
@@ -970,7 +972,7 @@ Report if: Anything you saved is gone after reload; an error appears on Save; th
 ### 2.5 Security policies
 Needs: A browser and an Owner login, plus a second staff account (not an Owner) to test with. Do the IP list test only if you can keep another way in. A developer can switch limits off with the server switch if you lock yourself out. A Cloudflare Turnstile account with site and secret keys is needed for the CAPTCHA part only.
 Steps:
-1. Open Administration > Access Management > Security Policies.
+1. Open Administration > Access Management > Security Policies (Passwords and sessions tab).
 2. Under "Passwords" set "Minimum length" to 14, tick the number and special-character rules, set "Do not allow reuse of the last … passwords" to 3. Save.
 3. Sign in as the second staff user and try to change the password to a short one such as "abc123". Then try a good 14-character one. Then try changing back to the previous password.
 4. Under "Sessions" set "Sign out when idle for (minutes)" to 2. Save. As the second user, leave the console untouched for 3 minutes.
@@ -1021,7 +1023,7 @@ Report if: A session is missing or has the wrong device or address; you can end 
 ### 2.8 Agent settings and rollout
 Needs: A browser and an Owner login. A Windows PC with the agent helps for the update part.
 Steps:
-1. Open Administration > Infrastructure > Agents.
+1. Open Administration > Infrastructure > Agents (Install keys and updates tab).
 2. In "Install keys" find "How long a new key lasts". Change it and press save. Then open Administration > Infrastructure > Install keys, make a new key, and check its expiry matches.
 3. In "Agent updates" switch "Offer new agent versions to devices automatically" off, save, reload and confirm it stays off. Switch it back on and save.
 4. Look at "Newest package on this server" and compare it with the agent version on a PC under Devices.
@@ -1033,7 +1035,7 @@ Report if: A setting resets after reload; a new key's expiry does not match; dev
 Needs: A browser and an Owner login.
 Steps:
 1. Open Administration > Advanced > Secrets (heading "Secrets & Environment").
-2. Scan the list: each setting should show set or not set and where it is configured. Use "Search settings" to find one (for example "smtp").
+2. Scan the list: each setting should show set or not set and where it is configured. Use "Search settings" to find one (for example "smtp"); the settings are grouped on the Application, Database, Security, Email and Agents tabs, and each tab shows how many settings match.
 3. Look for any value displayed in full.
 4. Check the "Nothing needs attention" note or the list of unset items.
 5. Open Administration > Advanced > Audit Logs and search for the view you just did.
@@ -1054,7 +1056,7 @@ Report if: Owner can be edited; the matrix and the Roles tab disagree; a person 
 ### 2.11 Integrations settings
 Needs: A browser and an Owner login. A Slack, Teams or Discord incoming webhook address if you want to test the webhook.
 Steps:
-1. Open Administration > Advanced > Integrations.
+1. Open Administration > Advanced > Integrations (Connections tab).
 2. Check there is a card for each real integration (email, support mailbox, single sign-on, Stripe, Freshdesk import, client portal, alert notifications, webhooks, API tokens, remote console relay, backup storage). Confirm there are no Slack, Jira or ServiceNow toggles.
 3. On each card check the state (on, off, not set up) matches reality. For example, if the support mailbox is not turned on under Administration > Communications > Support Mailbox it must not show as on.
 4. Click the link on a few cards and confirm it opens the right setup screen.
@@ -1088,7 +1090,7 @@ Steps:
 3. Open Service desk > Tickets > New ticket, use "Start from a template", pick it and check the subject, description, priority and field fill in.
 4. Go back to Templates and choose Emails. Open "portal invitation", change the text, use "Preview with sample values", then type your address into "Send a test to" and press "Send test".
 5. Press "Use built-in wording" to reset. Repeat the preview and test send for "portal password reset", the alert notification and the invoice email.
-6. Confirm canned responses are still under Administration > Advanced > Ticketing (the page points to "Ticketing tab").
+6. Confirm canned responses are still under Administration > Advanced > Ticketing, Canned responses tab (the page points to "Ticketing tab").
 Expected result: A template pre-fills the new ticket. Each system email shows a preview with variables filled in, the test email arrives with your edited wording, and reset brings back the original.
 Report if: The new ticket form ignores a template field; a test email never arrives or shows raw variables such as {{name}}; reset does not restore the original.
 
@@ -1110,7 +1112,7 @@ Steps:
 1. Open Administration > Advanced > Feature Flags. You should see two switches: Demo data and Freshdesk import. Turn "Demo data" off, then check that "Demo data" disappears from Administration > Advanced. Turn it back on.
 2. Open Administration > Infrastructure > System and read the Server, Database, Disk and Agents boxes. Press "See the list" and "Diagnostics" links.
 3. Open Administration > Infrastructure > Database Migrations. Check counts: Applied, None waiting, None failed.
-4. Open Administration > Advanced > Compliance and read it.
+4. Open Administration > Advanced > Compliance and read it (one tab for each area, with a count of failing checks on the tab).
 Expected result: Flags change what menus show and can be reversed. System and Migrations are read-only and show believable real numbers. Compliance is described as a posture page, not an audit or a certification.
 Report if: A flag does not change the menu; numbers on System are obviously wrong (zero devices when you have some, wrong disk size); Compliance claims a certification or framework such as SOC 2.
 
@@ -1122,7 +1124,7 @@ Steps:
 3. Add a public reply and then an internal note (the note shows "Not sent to the customer"). Check the difference.
 4. Press "Add file" and attach a small image and a PDF. Open them again from the ticket.
 5. Use "Link a ticket" to link a second ticket and check it appears under "Linked tickets" on both.
-6. Insert a canned response while replying (canned responses are managed under Administration > Advanced > Ticketing).
+6. Insert a canned response while replying (canned responses are managed under Administration > Advanced > Ticketing, Canned responses tab).
 7. Use "Time worked" to log 15 minutes.
 8. Back on the Tickets list use the status and priority filters and "Search tickets".
 Expected result: Each action works, shows in the history, and the internal note is never visible to the customer. Attachments download intact.
@@ -1349,7 +1351,7 @@ Report if: Any figure differs, tax is counted as revenue, or a customer is missi
 ### 5.1 Client sign-in, separate from technicians
 Needs: A browser (use a private window), a customer contact with a mailbox, and a staff login. The portal address is set under Administration > Advanced > Client Portal.
 Steps:
-1. Open Administration > Advanced > Client Portal. Set the "Portal domain" address, press "Check address", turn "Portal is on" and save. (DNS and proxy setup in the page may need a developer.)
+1. Open Administration > Advanced > Client Portal (Address tab). Set the "Portal domain" address, press "Check address", turn "Portal is on" and save. (DNS and proxy setup in the page may need a developer.)
 2. Open Customers > the customer > give a person access using "Give someone portal access". Choose role Manager or User and tick "Email an invitation now".
 3. Open the invitation email, set a password, then sign in at the portal address with Email and Password.
 4. Use the forgot-password link and finish the reset.
@@ -1375,7 +1377,7 @@ Steps:
 1. Sign in to the portal and open "Devices". Use "Search devices".
 2. Open a device and read its health (online state, problems).
 3. Compare with the same device in the staff console.
-4. Sign in as a customer whose portal access excludes devices (set under Administration > Advanced > Client Portal, "What customers can open") and check you see "This area is not available to you."
+4. Sign in as a customer whose portal access excludes devices (set under Administration > Advanced > Client Portal, "What customers see" tab, "What customers can open") and check you see "This area is not available to you."
 Expected result: Only this customer's devices show, with health matching the staff view; the hidden area is refused.
 Report if: Another customer's device appears; the health differs from staff view; the hidden area is still reachable.
 
@@ -1392,7 +1394,7 @@ Report if: Wrong amounts; another customer's invoice; PDF will not download.
 ### 5.5 Device tray app: request help, chat, see status
 Needs: A Windows PC with the new agent (1.3.39 or later, in the candidate slot, so the PC must be in the test ring; ask the developer), signed in as a normal user, plus a second person account on the same PC if possible, and a Slack or Teams webhook (optional).
 Steps:
-1. As an Owner open Administration > Infrastructure > Agents and find the "Tray app (Windows)" box. Turn on "Show the tray app on devices", "Let people ask for help", "Let people chat with support". Fill in "IT provider name", support email, support phone, "Office hours" and "Point of contact". Save.
+1. As an Owner open Administration > Infrastructure > Agents and open the Tray app tab and find the "Tray app (Windows)" box. Turn on "Show the tray app on devices", "Let people ask for help", "Let people chat with support". Fill in "IT provider name", support email, support phone, "Office hours" and "Point of contact". Save.
 2. On the PC wait about a minute and look next to the clock for the ADG RMM icon (this was never checked by a person). Note if a second icon appears.
 3. Click the icon and read the status window: connected, problems found, its own help requests, and the support phone and email.
 4. Ask for help (try "urgent" and "not urgent"). Then in the console open Service desk > Tickets and check a ticket exists for the computer's customer with the PC on it.
@@ -1464,7 +1466,7 @@ Report if: A link opens the wrong asset or a not-found page; the ticket does not
 ### 6.7 Asset manager provider: built-in or external
 Needs: A browser and an Owner login (it needs the right integrations.manage). Do it on a test setup, not your real data. No Killian connector exists yet, so you only test the switch itself.
 Steps:
-1. Open Administration > Advanced > Integrations and find the assets card.
+1. Open Administration > Advanced > Integrations, Asset manager tab, and find the assets card.
 2. Choose "Manage assets somewhere else", type the provider name ("Killian") and address in the fields. Read the preview of what changes ("This stops" and "This keeps").
 3. Press "Export CSV" and "Export JSON" and open both files.
 4. Confirm the switch (you are asked to confirm).
@@ -1533,7 +1535,7 @@ Report if: A rule runs while Off, a duplicate ticket inside the cool-down, a tic
 ### 7.6 Self-healing: run a script when a check fails
 Needs: A Windows test PC with the agent (a VM you may break safely) and optionally a Linux VM with the agent; console login with settings access; the developer's script agents/tools/simulate-issue.ps1 (ask the developer for it) which makes a safe fault on Windows.
 Steps:
-1. Open Monitoring > Automatic repair and click "Settings" (or Administration > the Automatic repair card).
+1. Open Monitoring > Automatic repair and click "Settings" (or Administration > Agents > Auto repair tab).
 2. Switch on "Self-healing: repair a failed monitoring check without waiting for a ticket" and "Repair the problems that have a safe repair". Save.
 3. On the test PC make sure a check exists for the Spooler service (also try DNS client, Windows Time, disk, CPU, ping) through the device's "Checks & Alerts" tab or a policy.
 4. Stop the Spooler service on the PC (or run simulate-issue.ps1 as the developer instructs).
@@ -1752,7 +1754,7 @@ Report if: Token creation fails or the token cannot be revoked. Do not report mi
 ### 9.2 Outbound webhooks
 Needs: Console login with settings access; a place that receives webhooks you can see (for example a free request-catcher site; use only test data); a test ticket and device.
 Steps:
-1. Open Administration > Integrations and find "Outbound webhooks".
+1. Open Administration > Integrations, Webhooks tab, and find "Outbound webhooks".
 2. Click "New webhook", enter a Name (for example "Ops chat"), the Address (placeholder https://example.com/hooks/adgrmm), tick the "Events to send" (ticket created, ticket updated, alert opened, alert resolved, device offline) and save. Copy the signing secret shown and click "I have saved it".
 3. Click "Test" on the webhook and check your receiver gets a request with X-ADG-Event, X-ADG-Timestamp, X-ADG-Signature headers.
 4. Check the signature with the instructions "How to check a delivery is genuine" (ask the developer for help if needed).
@@ -1765,7 +1767,7 @@ Report if: Missing or duplicate events, a signature that does not verify, no ret
 ### 9.3 Slack and Teams
 Needs: Console login with settings access; a Slack workspace with an incoming webhook, a Microsoft Teams channel with a Workflows webhook, and a Discord server with a webhook (use any that you have; all three is best); a test ticket and device.
 Steps:
-1. Administration > Integrations > "Outbound webhooks" > "New webhook".
+1. Administration > Integrations > Webhooks tab > "Outbound webhooks" > "New webhook".
 2. Paste a Slack address (hooks.slack.com...) and check the message style is picked automatically; or choose by hand "A Slack message", "A Microsoft Teams card" or "A Discord message" in the Message setting.
 3. Click "Test" and check the message reads as normal chat text and not JSON.
 4. Create a ticket and edit it (change priority); check the chat message says what changed and by whom, and has a working link or an "Open" button in Teams.
@@ -1824,7 +1826,7 @@ Report if: A session that fails to start with a signature or "refused" error, on
 ### 10.2 Encrypt stored SMTP, IMAP, storage and DKIM credentials
 Needs: Console login as an administrator; a working SMTP mailbox; a developer with database access to confirm the stored values (testers cannot see this).
 Steps:
-1. Administration > SMTP: check the saved password still works by sending a test email. Do the same on Support Mailbox (IMAP), Storage (S3) and the DKIM section.
+1. Administration > SMTP: check the saved password still works by sending a test email. Do the same on Support Mailbox (IMAP), Storage (S3) and the DKIM section (SMTP page, Domain authentication tab).
 2. Restart or have the developer restart the server; repeat the tests.
 3. Developer: check the database values are encrypted and not readable text.
 Expected result: All mail, mailbox, storage and DKIM settings keep working after saving and after a restart; stored values are unreadable.
@@ -1853,7 +1855,7 @@ Steps:
 1. Open a device page and in the "Update ring" box choose "Pilot" and click "Save ring". Leave a second device on Everyone.
 2. Alternatively select devices in the device list and use "Update ring" in the bulk bar, or set the customer default under the customer.
 3. Ask the developer to put a new agent build in the candidate slot.
-4. Open Administration > Agents and read the "Releases" box: Candidate, Offered to Pilot devices only, and the pilot health numbers (Pilot devices, online now, seen online after updating, not updated yet, quiet for 30+ min since updating, last update job failed).
+4. Open Administration > Agents, Releases tab, and read the "Releases" box: Candidate, Offered to Pilot devices only, and the pilot health numbers (Pilot devices, online now, seen online after updating, not updated yet, quiet for 30+ min since updating, last update job failed).
 5. Check the Pilot device updates and the Everyone device does not.
 6. When the pilot health gate is good, click "Promote candidate to everyone"; check the other device then updates.
 7. With a second candidate, click "Withdraw candidate" and check it is no longer offered.
