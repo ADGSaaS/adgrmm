@@ -6,7 +6,7 @@ import type { Server as WsServer } from "ws";
 import type WebSocket from "ws";
 
 import { RemoteConsoleService } from "./remote-console.service";
-import { AgentNetworkService } from "../agent-network/agent-network.service";
+import { NetworkAccessService } from "../network-access/network-access.service";
 
 @WebSocketGateway({
     path: "/ws/remote-console",
@@ -19,8 +19,9 @@ export class RemoteConsoleGateway {
 
     constructor(
         private readonly rc: RemoteConsoleService,
-        // The agent network list: this socket is shared with the technician's browser, so it is applied when the peer says it is an agent.
-        @Optional() private readonly net?: AgentNetworkService,
+        // The network access list: this socket is shared with the technician's browser, so it is applied when the peer says which side it is
+        // (Agents scope for the agent, WebSockets scope for the browser).
+        @Optional() private readonly net?: NetworkAccessService,
     ) { }
 
     handleConnection(client: WebSocket, req?: any) {
@@ -34,19 +35,21 @@ export class RemoteConsoleGateway {
         let netChecked = false;
         (client as any).on?.("message", (data: any, isBinary: boolean) => {
             chain = chain.then(async () => {
-                if (!netChecked && !isBinary && this.net && req) {
-                    const text = Buffer.isBuffer(data) ? data.toString("utf8") : typeof data === "string" ? data : "";
-                    if (text.includes("agent")) {
-                        let hello: any = null;
-                        try { hello = JSON.parse(text); } catch { /* not JSON: the service ignores it */ }
-                        if (hello?.type === "hello" && hello?.kind === "agent") {
-                            netChecked = true;
-                            const { block } = await this.net.check(req, "websocket", { method: "GET", path: "/ws/remote-console" });
-                            if (block) {
-                                try { (client as any).close(4403, "Forbidden"); } catch { /* ignore */ }
-                                return;
-                            }
+                if (!netChecked && this.net && req) {
+                    netChecked = true; // the first message decides which side this is; it is judged once
+                    let isAgent = false;
+                    if (!isBinary) {
+                        const text = Buffer.isBuffer(data) ? data.toString("utf8") : typeof data === "string" ? data : "";
+                        if (text.includes("agent")) {
+                            let hello: any = null;
+                            try { hello = JSON.parse(text); } catch { /* not JSON: the service ignores it */ }
+                            isAgent = hello?.type === "hello" && hello?.kind === "agent";
                         }
+                    }
+                    const { block } = await this.net.check(req, isAgent ? "agents" : "websockets", { method: "GET", path: "/ws/remote-console", family: isAgent ? "websocket" : null });
+                    if (block) {
+                        try { (client as any).close(4403, "Forbidden"); } catch { /* ignore */ }
+                        return;
                     }
                 }
                 await this.rc.handleWsMessage(client, data, Boolean(isBinary));

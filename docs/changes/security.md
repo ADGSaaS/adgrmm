@@ -4,6 +4,9 @@ Branch `feat-security`. Covers roadmap 10.24 (agent network allow-list), the sel
 ([ztna-and-global-secure-access.md](../ztna-and-global-secure-access.md), [security-baselines.md](../security-baselines.md)).
 No agent version was bumped. Existing installs behave exactly as before until an administrator opts in.
 
+> **Superseded.** The agent network list described in this section became the product-wide **Network access** list (agents, console and API, portal, public pages and WebSockets in one list). The
+> existing setting was carried over unchanged (agents scope only) and the screen and routes moved; see [netaccess.md](netaccess.md). The text below describes the original design.
+
 ## 1. Agent network allow-list (Administration > Security > Agent network)
 
 **What it does.** A list of allowed networks (single addresses and CIDR ranges, IPv4 and IPv6) that applies to **agent traffic only**: enrolling, check-ins and everything

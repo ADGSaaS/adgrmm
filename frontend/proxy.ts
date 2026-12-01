@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { pageScope } from "./lib/netaccess-scope";
 
 const PUBLIC_PATHS = new Set<string>([
     "/login",
@@ -45,6 +46,56 @@ async function portalDomain(req: NextRequest): Promise<string | null> {
     return portalDomainCache.domain;
 }
 
+// ---- Network access (Administration > Security > Network access) ----
+// Pages and static files are judged here; /api and the sockets are judged by the API itself. The question goes to the API, which holds the
+// list and the trusted-proxy setting, so the client address is worked out by the same code in both places: the right-most address no
+// trusted proxy vouches for, never a header the client can set. A failed or slow answer lets the request through (the list never blocks on
+// an internal error), and answers are remembered for a few seconds, so a change shows up quickly and a page load costs one question.
+const NET_TTL_MS = 5_000;
+const netCache = new Map<string, { at: number; block: boolean }>();
+let netOff: number | null = null; // when the API last said the list is not in force
+
+function forbidden() {
+    // The same plain answer for every refusal: it says nothing about what this server is.
+    return new NextResponse("Forbidden", { status: 403, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+}
+
+async function networkBlocked(req: NextRequest, scope: string, pathname: string): Promise<boolean> {
+    const now = Date.now();
+    if (netOff !== null && now - netOff < NET_TTL_MS) return false;
+    const xff = req.headers.get("x-forwarded-for") ?? "";
+    const cf = req.headers.get("cf-connecting-ip") ?? "";
+    const base = `${xff}|${cf}|${scope}`;
+    for (const key of [base, `${base}|${pathname}`]) {
+        const hit = netCache.get(key);
+        if (hit && now - hit.at < NET_TTL_MS) return hit.block;
+    }
+    try {
+        const res = await fetch(`${getApiBase(req)}/internal/netaccess/web-check`, {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                ...(xff ? { "x-forwarded-for": xff } : {}),
+                ...(cf ? { "cf-connecting-ip": cf } : {}),
+                ...(scope === "web" && req.headers.get("cookie") ? { cookie: req.headers.get("cookie") as string } : {}),
+            },
+            body: JSON.stringify({ scope, path: pathname, method: req.method }),
+            cache: "no-store",
+            signal: AbortSignal.timeout(1_500),
+        });
+        if (!res.ok) { netOff = now - NET_TTL_MS + 2_000; return false; }
+        const out = (await res.json()) as { active?: boolean; block?: boolean; pathDependent?: boolean };
+        if (!out.active) { netOff = now; return false; }
+        netOff = null;
+        if (netCache.size > 2_000) netCache.clear();
+        netCache.set(out.pathDependent ? `${base}|${pathname}` : base, { at: now, block: !!out.block });
+        return !!out.block;
+    } catch {
+        netOff = now - NET_TTL_MS + 2_000;
+        return false;
+    }
+}
+
 function hostOf(req: NextRequest): string {
     return String(req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "").split(",")[0].trim().toLowerCase().replace(/:\d+$/, "");
 }
@@ -86,7 +137,12 @@ export async function proxy(req: NextRequest) {
     const { pathname } = req.nextUrl;
 
     const domain = await portalDomain(req);
-    if (domain && hostOf(req) === domain) {
+    const onPortalHost = !!domain && hostOf(req) === domain;
+
+    // The network access list, for pages and static files (the API judges its own routes). With the list off this costs nothing.
+    if (!pathname.startsWith("/api/") && (await networkBlocked(req, pageScope(pathname, { portalHost: onPortalHost }), pathname))) return forbidden();
+
+    if (domain && onPortalHost) {
         if (pathname.startsWith("/_next/") || pathname.startsWith("/static/") || pathname.startsWith("/images/") || pathname.startsWith("/fonts/")) return NextResponse.next();
         if (pathname.startsWith("/api/")) {
             return PORTAL_API_ALLOWED(pathname)
@@ -196,6 +252,8 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
 }
 
+// Everything goes through the proxy, static files included: with the network access list on, the sign-in page and its files must not
+// load from an address outside the list either. (Early returns above keep the cost of a static file to one cached lookup.)
 export const config = {
-    matcher: ["/((?!_next/static|_next/image|favicon.ico|robots.txt|sitemap.xml).*)"],
+    matcher: ["/:path*"],
 };

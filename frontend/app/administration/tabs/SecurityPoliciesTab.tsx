@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { jfetch } from "@/lib/api";
 import type { ToastFn } from "../types";
-import AgentNetworkCard from "./AgentNetworkCard";
+import NetworkAccessCard from "./NetworkAccessCard";
 import BaselineProfilesCard from "./BaselineProfilesCard";
 
 type Policy = {
@@ -164,6 +164,7 @@ export default function SecurityPoliciesTab({ push }: { push: ToastFn }) {
                     One address or range per line, such as <code className="rounded bg-muted px-1">203.0.113.7</code> or <code className="rounded bg-muted px-1">203.0.113.0/24</code> (IPv6 works too, and <code className="rounded bg-muted px-1">#</code> starts a comment).
                     Leave it empty to allow every address. Only signing in is limited; people who are already signed in carry on.
                     <b> Owners can always sign in</b>, whatever the list says.
+                    This is the older, sign-in-only list. <b>Network access</b> (below) limits the whole product by address, owners included, and can import this list.
                 </p>
                 <Textarea id="ip-list" rows={5} value={form.ipAllowlist} onChange={(e) => set("ipAllowlist", e.target.value)} placeholder="Empty: every address may sign in" spellCheck={false} className="font-mono text-xs" />
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
@@ -220,7 +221,7 @@ export default function SecurityPoliciesTab({ push }: { push: ToastFn }) {
                 <Button size="sm" variant="outline" onClick={() => { setForm(saved); setSecret(""); setError(null); }} disabled={busy || !dirty}>Discard changes</Button>
             </div>
 
-            <AgentNetworkCard push={push} />
+            <NetworkAccessCard push={push} />
             <BaselineProfilesCard push={push} />
         </div>
     );

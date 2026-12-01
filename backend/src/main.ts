@@ -27,8 +27,8 @@ import { assertAdminApiKeyConfig } from "./common/admin-key";
 import { isDemoMode } from "./demo-mode/demo-mode.rules";
 import { createDemoGate } from "./demo-mode/demo-gate.middleware";
 import { DemoModeService } from "./demo-mode/demo-mode.service";
-import { AgentNetworkService } from "./agent-network/agent-network.service";
-import { createAgentNetworkGate, installUpgradeGate } from "./agent-network/agent-network.gate";
+import { NetworkAccessService } from "./network-access/network-access.service";
+import { createNetworkAccessGate, installUpgradeGate } from "./network-access/network-access.gate";
 
 /** Mount /docs only when allowed (and if @nestjs/swagger is present). */
 async function maybeSetupSwagger(app: INestApplication) {
@@ -160,9 +160,9 @@ async function bootstrap() {
   const fileWriteBodyParser = require("express").json({ limit: "70mb" });
   app.use(/^\/api\/devices\/[^/]+\/files\/write\/?$/, (req: any, res: any, next: any) => fileWriteBodyParser(req, res, next));
 
-  // The agent network list sits in front of every agent route. It is inert while the mode is Off (the default) and in the demo.
-  const agentNetwork = app.get(AgentNetworkService);
-  app.use(createAgentNetworkGate(agentNetwork));
+  // The network access list sits in front of every route (and, below, every WebSocket). It is inert while the mode is Off (the default) and in the demo.
+  const networkAccess = app.get(NetworkAccessService);
+  app.use(createNetworkAccessGate(networkAccess));
 
   app.use(cookieParser());
   configureCors(app);
@@ -233,8 +233,8 @@ async function bootstrap() {
   const bindHost = (process.env.BIND_HOST || "").trim();
   const server = bindHost ? await app.listen(port, bindHost) : await app.listen(port);
 
-  // Agent WebSockets are upgrades, which Express middleware never sees: wrap the upgrade listeners now that the adapter has added them.
-  installUpgradeGate(server as any, agentNetwork);
+  // WebSockets are upgrades, which Express middleware never sees: wrap the upgrade listeners now that the adapter has added them.
+  installUpgradeGate(server as any, networkAccess);
 
   const httpServer: any = app.getHttpAdapter().getInstance();
   // Express 5 exposes the router as app.router (Express 4 used app._router).

@@ -18,6 +18,8 @@ const MEANT_TO_BE_PUBLIC = new Set([
     "GET /api/public/billing/documents/{token}", "GET /api/public/billing/documents/{token}/pdf", "POST /api/public/billing/documents/{token}/checkout",
     "POST /api/public/billing/documents/{token}/accept", "POST /api/public/billing/documents/{token}/decline", "POST /api/public/billing/stripe-webhook",
     "GET /api/survey/{token}", "POST /api/survey/{token}", "GET /api/portal/survey/{token}", "POST /api/portal/survey/{token}",
+    // The web app's own question to the API (network access list). Not under /api, so the web app's rewrite never exposes it; it answers callers on this machine or a private network only.
+    "POST /internal/netaccess/web-check",
 ]);
 (async () => {
     const spec = await (await fetch(`${base}/docs-json`)).json();

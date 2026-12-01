@@ -1,8 +1,9 @@
 # ZTNA, SSE and Microsoft Entra Global Secure Access with ADG RMM
 
-Research for roadmap row 10.25, written to inform the agent network allow-list (10.24, Administration > Security > Agent network).
-It started from an MSP tester whose managed machines reach the internet only through Microsoft Entra Global Secure Access (GSA) and who
-wanted the server to accept agent traffic only from the GSA egress addresses.
+Research for roadmap row 10.25, written to inform the agent network allow-list (10.24) and its successor, the product-wide **network access list**
+(Administration > Security > Network access, see [changes/netaccess.md](changes/netaccess.md)). It started from an MSP tester whose managed machines reach the
+internet only through Microsoft Entra Global Secure Access (GSA) and who wanted the server to accept agent traffic only from the GSA egress addresses, and then
+asked for the same for everything: the console, the sign-in page, the API and the agents ("all aspects of the RMM are dead unless it sees a GSA address").
 
 Everything about GSA below comes from Microsoft Learn pages read on 2026-11-30 (links at the end). Statements about other vendors are
 from general product knowledge and were **not** re-verified against their documentation for this write-up; they are marked as such.
@@ -71,7 +72,7 @@ WebSockets `/ws/agent`, `/ws/desktop-tunnel`, `/ws/remote-console`, `/ws/shell`.
   media path and any TURN/UDP relay therefore cannot use the tunnel. ADG's console video has a TCP/WebSocket relay path (`/ws/desktop-tunnel`); direct WebRTC/UDP
   between technician and device will fail or fall back. Not verified on a GSA device.
 * **Updates**: the update check and the package download go to the same RMM host over HTTPS, so they follow the same rules. They are covered by the allow-list.
-  A refused agent cannot update itself (documented recovery in `docs/changes/security.md`).
+  A refused agent cannot update itself (documented recovery in `docs/changes/netaccess.md`).
 * **Servers and Linux**: the GSA client exists for Windows, macOS, Android and iOS. I found **no Linux client** in the documents read. Linux agents, and Windows
   machines where the client is off, connect from their normal address, which would be refused by an allow-list of GSA egress ranges only. Windows Server support was not
   confirmed (the install page lists Windows 10/11 and AVD single-session); multi-session hosts are unsupported.
@@ -90,17 +91,32 @@ WebSockets `/ws/agent`, `/ws/desktop-tunnel`, `/ws/remote-console`, `/ws/shell`.
 
 ## 5. Recommended configuration for an MSP like the tester
 
-1. **Run Log only first.** In Administration > Security > Agent network choose Log only, list the two GSA egress ranges (`128.94.0.0/19`, `151.206.0.0/16`) and
-   your own office/server addresses, and leave it a few days. Read "What would have been refused" for IPv6 addresses, Linux hosts, servers without the GSA client
-   and devices with the client disabled. Add what is legitimate with "Add this address".
-2. **Proxy setting**: if the server is behind Nginx Proxy Manager, choose "Proxy on the same host or private network"; behind Cloudflare also tick the Cloudflare box.
-   Check the "How the server sees you" line shows your real address.
-3. **Enforce** only when the lockout warning lists no devices you still need. Keep the recovery switch in mind: `ADG_IGNORE_AGENT_IP_ALLOWLIST=1` plus a restart.
-4. **GSA configuration**: forward the RMM hostname over TCP 443 (Internet Access profile) for devices with the client; **exclude the RMM hostname from TLS inspection**;
-   keep secure DNS off as GSA requires; set IPv4 preferred; restrict non-privileged users from disabling the client; if QUIC blocking is configured it does not affect
-   the agent (TCP).
-5. **Bypass** (do not send through GSA): nothing the agent needs for remote console media over UDP if the relay path is not used; or accept the TCP relay.
-6. **Do not rely on the list alone**: because the egress ranges are shared, treat the list as an extra layer. The agent token remains the identity.
+The goal: nothing about the RMM answers unless the request comes from a GSA egress address. That is what **Network access** does, from one list, with scopes for agents, the web console and API,
+the customer portal, the public pages and WebSockets. Step by step instructions, the lockout protections and the recovery steps are in [changes/netaccess.md](changes/netaccess.md); the short version:
+
+1. **Make the server see the real client address first.** Administration > Security Policies > Network access shows "This console request reached the server from ... your address is ...". Behind the installer's Caddy, or Nginx Proxy Manager,
+   choose "Proxy on the same host or private network"; behind Cloudflare also tick the Cloudflare box. The setting must not stay on "Unchanged (older behaviour)": Enforce refuses it, because with that setting anybody who can reach the server directly could claim an allowed
+   address in a header. Behind GSA the address that arrives is the GSA egress address; GSA does not add a header that carries the device's own address.
+2. **List the egress ranges.** Take the current Global Secure Access Internet Access egress ranges from Microsoft's points-of-presence page (`128.94.0.0/19` and `151.206.0.0/16` when this was written; the list changes, and the page says the service does not
+   give dedicated addresses per location), paste them under "Paste many at once" with the group "Global Secure Access egress", and add the addresses of your server, office and any monitoring service. Leave all scopes ticked.
+3. **Run Log only for a few days.** Read "What would have been refused", filtered by scope. Expect: IPv6 addresses (the GSA Windows client tunnels IPv4 only; set IPv4 preferred), Linux hosts and servers without the GSA client, devices with the client disabled,
+   outside services that call you (payment or mail webhooks: list their addresses, or untick Public pages). Use "Add this address" for what is legitimate.
+4. **Set an emergency address** (an administrator's office) and know the recovery switches before you enforce: `ADG_IGNORE_NETWORK_ALLOWLIST=1` plus a restart, or `node scripts/netaccess-reset.cjs`.
+5. **Enforce.** The server refuses to save if your own address, an agent seen this week or a staff address seen this week would be cut off, unless you tick the boxes that say so.
+6. **GSA configuration**: forward the RMM hostname over TCP 443 (Internet Access profile) for devices with the client; **exclude the RMM hostname from TLS inspection** (the agent can pin the server's key, and inspection breaks pinning);
+   keep secure DNS off as GSA requires; set IPv4 preferred; restrict non-privileged users from disabling the client. QUIC blocking does not affect the agent (TCP).
+7. **Plan for what the list cannot see**: devices where the GSA client is off or does not exist (Linux) connect from their own address and are refused, which is the point, but they will show as offline.
+
+### What this does and does not give you (honestly)
+
+* The egress ranges are **shared Microsoft ranges**. The list therefore keeps the **general internet** out of every part of the product, which is worth having (scanners, credential stuffing and opportunistic exploits never reach the sign-in page or the API),
+  but it does **not** keep out other GSA customers' users and devices: their traffic leaves from the same addresses. It is a network control, not an identity control.
+* So **users still authenticate** (password and two-factor, or single sign-on), and **an agent token remains the agent's identity**: the address list only reduces who can even try. Treat it as one layer.
+* For a control that is tied to your tenant rather than to shared addresses, use single sign-on and put **Conditional Access with the "Compliant network" check** (Global Secure Access) on the Microsoft Entra application that signs people in to the console. Entra then refuses
+  the sign-in unless the request really passed through *your tenant's* Global Secure Access, which other tenants' devices cannot do. (Entra evaluates it at sign-in; it does not apply to token-authenticated agent calls.) Use both: the address list for the whole surface, and the
+  compliant network check for who may sign in.
+* Agents cannot be tenant-bound this way. A per-device certificate or signed request (follow-up 2 below) is the real per-device control behind shared egress; it is not built.
+* Nothing here was tested against a real GSA tenant.
 
 ## 6. What ADG should support or fix (follow-ups)
 
@@ -111,10 +127,10 @@ WebSockets `/ws/agent`, `/ws/desktop-tunnel`, `/ws/remote-console`, `/ws/shell`.
 | 3 | Agent proxy settings in the agent config (explicit proxy URL, PAC, credentials) and a documented Linux proxy behaviour; surface "using proxy" in diagnostics. | M |
 | 4 | Agent diagnostics for gateway problems: report TLS issuer mismatch (inspection suspected), pin failure reason, IPv4/IPv6 path used, last WebSocket drop reason. | M |
 | 5 | Remote console: prefer the TCP relay automatically when UDP/WebRTC cannot connect, with a clear status. | M |
-| 6 | Allow-list per customer or per site (the list is global today), so one customer behind a different gateway does not widen it for everyone. | M |
-| 7 | Staff console: document Conditional Access with compliant network for the SSO sign-in (needs no code), and optionally require the staff sign-in list to accept a GSA range. | S |
+| 6 | Allow-list per customer or per site (the list is global today, now with groups and labels), so one customer behind a different gateway does not widen it for everyone. | M |
+| 7 | Staff console: Conditional Access with compliant network for the SSO sign-in is now documented in section 5 (needs no code). The staff list is covered by Network access. | done |
 | 8 | Private Access: publish the RMM server through a Private Access connector so it needs no public address; test the agent through the client (agent on devices with the client only). Research needed; not verified. | L |
-| 9 | Egress range auto-refresh helper: a documented script that reads the vendor list and pastes it into the allow-list (never automatic). | S |
+| 9 | Egress range auto-refresh helper: a documented script that reads the vendor list and pastes it into the allow-list (never automatic). The screen already accepts pasted ranges with a group name. | S |
 | 10 | Apply the unified trusted-proxy address to the other places that still read X-Forwarded-For themselves (session records, portal, billing). | S |
 
 ## 7. What I could not verify
