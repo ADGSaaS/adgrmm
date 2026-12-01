@@ -40,7 +40,7 @@ check("the asset provider cannot be switched in the demo", v("PUT", "/api/assets
 for (const [m, u] of [["GET", "/API/ADMIN/DATABASE"], ["GET", "/api/admin/%64atabase"], ["GET", "/api/admin//database"], ["GET", "/api/customers/..%2fadmin/system"], ["GET", "/api/admin/database/"], ["POST", "/API/PROVISIONING/ENROLLMENT-KEYS"], ["POST", "/api/Tickets/1/Attachments"]]) check(`trick ${m} ${u}`, v(m, u) === "refuse");
 
 // The demo's own routes and the web app's files are untouched.
-for (const [m, u] of [["PUT", "/api/admin/agent-network"], ["POST", "/api/admin/agent-network/allow"]]) check(`no ${m} ${u}`, v(m, u) === "refuse");
+for (const [m, u] of [["PUT", "/api/admin/agent-network"], ["POST", "/api/admin/agent-network/allow"], ["PUT", "/api/admin/network-access"], ["POST", "/api/admin/network-access/allow"], ["POST", "/api/admin/network-access/import-staff-list"]]) check(`no ${m} ${u}`, v(m, u) === "refuse");
 check("demo routes pass", v("POST", "/api/demo/ping") === "pass");
 check("web files pass", v("GET", "/_next/static/x.js") === "pass");
 
