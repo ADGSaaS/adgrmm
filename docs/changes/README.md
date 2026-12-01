@@ -8,6 +8,7 @@ Each area has its own note with what changed, how to test it step by step, and w
 | Support mailbox for Microsoft 365 shared mailboxes, threaded ticket emails | [mailbox.md](mailbox.md) |
 | Unified, editable email templates and ticket email switches | [templates.md](templates.md) |
 | Script output window, test runs on test devices, public API with per-user keys | [scriptsapi.md](scriptsapi.md), [../API.md](../API.md) |
+| Phone use (ticket conversation, run output, pop-out) and script variables help (panel, preview, warnings) | [mobileux.md](mobileux.md) |
 | Assets with customer and site, agent-less asset types, performance history in reports | [assets.md](assets.md) |
 | Agent: uninstall using the registry's own strings, lock-screen offline investigation | [agentfix.md](agentfix.md) |
 | Agent network allow-list, selectable baseline profiles, zero-trust research | [security.md](security.md), [../security-baselines.md](../security-baselines.md), [../ztna-and-global-secure-access.md](../ztna-and-global-secure-access.md) |

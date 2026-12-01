@@ -12,6 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import EnlargeButton from "@/components/output/enlarge-button";
+import { PreviewResult, requestPreview, type Preview } from "@/components/automation/script-preview";
 import { jfetch } from "@/lib/api";
 import { hasPerm } from "@/lib/permissions";
 import { useMe } from "@/lib/use-me";
@@ -54,6 +55,10 @@ export default function TestOnDevice({ draft, disabled }: { draft: Draft; disabl
     const [error, setError] = React.useState<string | null>(null);
     const [runId, setRunId] = React.useState<string | null>(null);
     const [out, setOut] = React.useState<RunOutput | null>(null);
+    // the script as the chosen device would be sent it (nothing is run)
+    const [preview, setPreview] = React.useState<Preview | null>(null);
+    const [previewBusy, setPreviewBusy] = React.useState(false);
+    const [previewError, setPreviewError] = React.useState<string | null>(null);
 
     // the list of test devices is read each time the dialog opens, so a flag set a moment ago shows up
     React.useEffect(() => {
@@ -103,6 +108,20 @@ export default function TestOnDevice({ draft, disabled }: { draft: Draft; disabl
     const several = draft.platform === "both" || draft.platform === "all";
     const missing = draft.parameters.filter((p) => p.name && p.required && !(values[p.name] ?? "").trim());
     const empty = !draft.script.trim() || (several && !draft.linuxScript.trim()) || (draft.platform === "all" && !draft.macosScript.trim());
+
+    const showPreview = async () => {
+        if (!target) return;
+        setPreviewBusy(true);
+        setPreviewError(null);
+        setPreview(null);
+        try {
+            setPreview(await requestPreview(draft, target.id));
+        } catch (e) {
+            setPreviewError(errorText(e));
+        } finally {
+            setPreviewBusy(false);
+        }
+    };
 
     const run = async () => {
         if (!target) return;
@@ -166,7 +185,7 @@ export default function TestOnDevice({ draft, disabled }: { draft: Draft; disabl
                         <div className="space-y-3">
                             <div className="grid gap-1">
                                 <Label htmlFor="test-device" className="text-xs">Run on</Label>
-                                <select id="test-device" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={deviceId} onChange={(e) => setDeviceId(e.target.value)}>
+                                <select id="test-device" className="h-9 rounded-md border border-input bg-background px-2 text-sm" value={deviceId} onChange={(e) => { setDeviceId(e.target.value); setPreview(null); setPreviewError(null); }}>
                                     {devices.items.map((d) => <option key={d.id} value={d.id}>{d.name}{d.customer ? ` (${d.customer})` : ""}{d.online ? "" : " - offline"}</option>)}
                                 </select>
                             </div>
@@ -193,6 +212,17 @@ export default function TestOnDevice({ draft, disabled }: { draft: Draft; disabl
                     ) : null}
 
                     {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+
+                    {devices && devices.items.length > 0 ? (
+                        <div className="grid gap-2">
+                            <Button type="button" variant="outline" size="sm" className="w-fit gap-1.5" disabled={!target || previewBusy || empty} onClick={() => void showPreview()} data-testid="test-preview">
+                                {previewBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : null}
+                                Preview for this device
+                            </Button>
+                            {previewError ? <p role="alert" className="text-xs text-destructive">{previewError}</p> : null}
+                            {preview ? <PreviewResult preview={preview} /> : null}
+                        </div>
+                    ) : null}
 
                     {runId ? (
                         <div className="space-y-2" data-testid="test-result">

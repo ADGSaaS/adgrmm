@@ -55,7 +55,9 @@ export async function loadOutput(source: OutputSource): Promise<OutputData> {
 /** Opens the output in its own browser window. Returns false when the browser blocked the window. */
 export function openOutputWindow(source: OutputSource): boolean {
     const name = `adg-output-${Object.values(source).join("-")}`.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 100);
-    const w = window.open(outputUrl(source), name, "popup=yes,width=1000,height=720,resizable=yes,scrollbars=yes");
+    // A phone has no windows to size: it opens the output in a new tab.
+    const phone = window.matchMedia("(max-width: 767px)").matches;
+    const w = phone ? window.open(outputUrl(source), name) : window.open(outputUrl(source), name, "popup=yes,width=1000,height=720,resizable=yes,scrollbars=yes");
     if (!w) return false;
     w.focus();
     return true;

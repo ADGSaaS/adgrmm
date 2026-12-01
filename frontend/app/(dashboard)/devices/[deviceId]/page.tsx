@@ -537,7 +537,7 @@ export default function DeviceDetailPage() {
                         </BreadcrumbList>
                     </Breadcrumb>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                         <DeviceReportMenu deviceId={deviceId} />
                         {canCreateTicket && ticketDevice ? (
                             <Button asChild variant="outline" size="sm" className="gap-2" title="Open a ticket for this device">

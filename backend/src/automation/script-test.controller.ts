@@ -6,7 +6,7 @@
 // checked here, on the server, from the database: the picker in the editor is a convenience, not the protection. The text goes the same way
 // a saved script does (a job the server creates and signs for the agent; the agent runs nothing it was not signed for), so a browser cannot
 // hand an agent anything: it can only ask this endpoint, which re-checks the right, the flag, the customer access and the limits.
-import { Body, Controller, Get, HttpException, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Req, UsePipes, ValidationPipe, BadRequestException, ForbiddenException, UnprocessableEntityException } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpException, HttpStatus, NotFoundException, Param, ParseUUIDPipe, Post, Req, UsePipes, ValidationPipe, BadRequestException, ForbiddenException, UnprocessableEntityException } from "@nestjs/common";
 import { Type } from "class-transformer";
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from "class-validator";
 import { RequirePerm } from "../auth/require-perm.decorator";
@@ -43,6 +43,16 @@ class TestRunDto {
     @IsOptional() @IsObject() values?: Record<string, string>;
 }
 
+/** The script as one device would be sent it. Nothing is run or saved. */
+class PreviewDto {
+    @IsUUID("all") deviceId!: string;
+    @IsIn(["powershell", "bash"]) language!: "powershell" | "bash";
+    @IsOptional() @IsIn(["windows", "linux", "both", "all"]) platform?: "windows" | "linux" | "both" | "all";
+    @IsString() script!: string;
+    @IsOptional() @IsString() linuxScript?: string | null;
+    @IsOptional() @IsString() macosScript?: string | null;
+}
+
 class FlagDto {
     @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @IsUUID("all", { each: true }) deviceIds!: string[];
     @IsBoolean() enabled!: boolean;
@@ -59,6 +69,27 @@ export class ScriptTestController {
         private readonly scripts: ScriptsService,
         private readonly audit: AuditService,
     ) { }
+
+    /** The variables a script can use ({{agent.*}} and the customer custom fields), for the editor's variables panel. */
+    @Get("variables")
+    @RequirePerm("automation.read")
+    variables() {
+        return this.scripts.variables();
+    }
+
+    /**
+     * "Preview for a device": the script exactly as that device would be sent it, with variables filled in by the same function a real run uses
+     * (or the stop message a real run would get for an unknown or unsafe value). Read-only: no job, no run, nothing saved. Viewing scripts is
+     * the right it needs, and the device must be one the person may see.
+     */
+    @Post("preview")
+    @HttpCode(200)
+    @RequirePerm("automation.read")
+    async preview(@Req() req: any, @Body() body: PreviewDto) {
+        const scope = await this.access.scopeFor(userOf(req));
+        if (!(await this.access.canSeeDevice(scope, body.deviceId))) throw new NotFoundException("Device not found");
+        return this.scripts.previewForDevice({ name: "preview", language: body.language, platform: body.platform, script: body.script, linuxScript: body.linuxScript, macosScript: body.macosScript }, body.deviceId);
+    }
 
     /** The devices a test run may target (flagged ones the person may see), and the limits a test run is held to. */
     @Get("test-devices")
