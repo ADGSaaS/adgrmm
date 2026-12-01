@@ -471,8 +471,12 @@ export default function AdministrationPage() {
 
     // Persist tab changes to URL + localStorage. The category tab inside a page (?section=) belongs to that page only,
     // so it is dropped when the page itself changes.
+    const lastTab = React.useRef<string | null>(null);
     React.useEffect(() => {
         if (!tab) return;
+        // React to the page changing, not to the address changing (a link to another page is followed above).
+        if (lastTab.current === tab) return;
+        lastTab.current = tab;
 
         if (typeof window !== "undefined") {
             localStorage.setItem("admin.tab", tab);
