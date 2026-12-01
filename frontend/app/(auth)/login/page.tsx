@@ -61,6 +61,7 @@ function loadTurnstile(): Promise<TurnstileApi> {
 const SIGNED_OUT_REASONS: Record<string, string> = {
     idle: "You were signed out because you were idle for a while. Sign in again to continue.",
     expired: "Your session has ended. Sign in again to continue.",
+    idp: "Your organisation's sign-in session ended. Please sign in again.",
 };
 
 type LoginOk =

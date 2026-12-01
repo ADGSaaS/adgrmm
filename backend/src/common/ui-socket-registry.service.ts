@@ -1,6 +1,7 @@
 // backend/src/common/ui-socket-registry.service.ts
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
 import type { WebSocket } from "ws";
+import { onSessionsEnded } from "../auth/session-events";
 
 /**
  * UI (dashboard) socket with metadata.
@@ -9,6 +10,8 @@ import type { WebSocket } from "ws";
  */
 export type UiSocket = WebSocket & {
     userId?: string;
+    /** The console session it was opened with: when that ends, the socket closes. */
+    sessionId?: string;
     subscriptions?: Set<string>;
 };
 
@@ -27,8 +30,13 @@ function isOpen(ws: WebSocket): boolean {
  * - Broadcast methods return the number of sockets that were attempted (best-effort).
  */
 @Injectable()
-export class UiSocketRegistry {
+export class UiSocketRegistry implements OnModuleDestroy {
     private readonly log = new Logger("UiSocketRegistry");
+    private readonly stopListening = onSessionsEnded((e) => this.closeSessions(e.sessionIds));
+
+    onModuleDestroy(): void {
+        this.stopListening();
+    }
 
     /** All sockets for a given user */
     private socketsByUser = new Map<string, Set<UiSocket>>();
@@ -42,8 +50,9 @@ export class UiSocketRegistry {
     /* ---------------------------- Socket lifecycle ---------------------------- */
 
     /** Register a new UI socket for a specific user (auth already verified). */
-    add(userId: string, socket: UiSocket): void {
+    add(userId: string, socket: UiSocket, sessionId?: string): void {
         socket.userId = String(userId);
+        if (sessionId) socket.sessionId = String(sessionId);
         socket.subscriptions = socket.subscriptions ?? new Set<string>();
 
         // Per-user index
@@ -74,6 +83,23 @@ export class UiSocketRegistry {
 
         // Global index
         this.allSockets.delete(socket);
+    }
+
+    /** Close the sockets opened with any of these sessions (they ended). Returns how many were closed. */
+    closeSessions(sessionIds: string[]): number {
+        const ids = new Set(sessionIds.map(String));
+        let n = 0;
+        for (const s of Array.from(this.allSockets)) {
+            if (!s.sessionId || !ids.has(s.sessionId)) continue;
+            try {
+                (s as any).close?.(4401, "Session ended");
+            } catch {
+                /* ignore */
+            }
+            this.remove(s);
+            n++;
+        }
+        return n;
     }
 
     /** Remove all sockets for a given user (e.g., on logout/revoke). */

@@ -22,6 +22,21 @@ type Sso = {
     defaultRoleId: string | null;
     allowedDomains: string;
     redirectUri: string;
+    sessionSyncEnabled: boolean;
+    sessionCheckMins: number;
+    sessionMaxAgeMins: number;
+    sessionOutageMins: number;
+    endSessionRedirect: boolean;
+    logoutUrls: { frontChannel: string; backChannel: string };
+    sessionStats: {
+        activeSessions: number;
+        withRefreshToken: number;
+        lastCheckOk: number;
+        lastCheckFailed: number;
+        endedByProvider24h: number;
+        endedByFailedCheck24h: number;
+        lastCheckedAt: string | null;
+    };
 };
 
 const PRESETS: { name: string; issuer: string; hint: string }[] = [
@@ -78,6 +93,11 @@ export default function SsoTab({ push }: { push: ToastFn }) {
                     defaultRoleId: form.defaultRoleId,
                     allowedDomains: form.allowedDomains,
                     passwordLogin: form.passwordLogin,
+                    sessionSyncEnabled: form.sessionSyncEnabled,
+                    sessionCheckMins: form.sessionCheckMins,
+                    sessionMaxAgeMins: form.sessionMaxAgeMins,
+                    sessionOutageMins: form.sessionOutageMins,
+                    endSessionRedirect: form.endSessionRedirect,
                 },
             });
             setSaved(s);
@@ -179,6 +199,70 @@ export default function SsoTab({ push }: { push: ToastFn }) {
                     <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-input accent-primary" checked={!form.passwordLogin} onChange={(e) => set("passwordLogin", !e.target.checked)} />
                     <span>Turn passwords off once single sign-on is on <span className="text-xs text-muted-foreground">(Owners can still use a password, so a broken provider never locks everyone out)</span></span>
                 </label>
+            </div>
+
+            <div className="grid gap-3 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
+                <div className="text-sm font-medium">Sessions</div>
+                <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-input accent-primary" checked={form.sessionSyncEnabled} onChange={(e) => set("sessionSyncEnabled", e.target.checked)} />
+                    <span>
+                        Keep sessions in step with the identity provider
+                        <span className="block text-xs text-muted-foreground">
+                            When someone&apos;s sign-in is ended at the provider (sessions revoked, password changed, account disabled, a policy now blocks it), their console session ends here too, within the check interval.
+                            Off by default: sessions then last as long as Security Policies allow, whatever the provider does. People who sign in with a password are never affected.
+                            Turning this on asks the provider for a refresh token (the <code>offline_access</code> scope) at each new sign-in. People who are already signed in have none, so their session ends once when the provider&apos;s sign-in token runs out, and the next sign-in is checked properly.
+                        </span>
+                    </span>
+                </label>
+                {form.sessionSyncEnabled ? (
+                    <>
+                        <div className="grid gap-3 pl-6 sm:grid-cols-3">
+                            <div className="grid gap-1">
+                                <Label htmlFor="sso-check" className="text-sm">Check every (minutes)</Label>
+                                <Input id="sso-check" type="number" min={5} max={240} value={form.sessionCheckMins} onChange={(e) => set("sessionCheckMins", Number(e.target.value))} />
+                                <span className="text-xs text-muted-foreground">5 to 240. Default 15.</span>
+                            </div>
+                            <div className="grid gap-1">
+                                <Label htmlFor="sso-maxage" className="text-sm">Longest session (minutes)</Label>
+                                <Input id="sso-maxage" type="number" min={0} max={10080} value={form.sessionMaxAgeMins} onChange={(e) => set("sessionMaxAgeMins", Number(e.target.value))} />
+                                <span className="text-xs text-muted-foreground">0 for no cap. Never longer than the provider&apos;s own lifetime when it is known.</span>
+                            </div>
+                            <div className="grid gap-1">
+                                <Label htmlFor="sso-outage" className="text-sm">If the provider cannot be reached (minutes)</Label>
+                                <Input id="sso-outage" type="number" min={0} max={1440} value={form.sessionOutageMins} onChange={(e) => set("sessionOutageMins", Number(e.target.value))} />
+                                <span className="text-xs text-muted-foreground">People keep working through an outage up to this long, then sessions end. 0 ends them at the first failed check. Default 60.</span>
+                            </div>
+                        </div>
+                        <p className="pl-6 text-xs text-muted-foreground">
+                            A provider that does not issue refresh tokens cannot be asked silently. Those sessions end when the sign-in token the provider issued runs out (about an hour for Entra) and people sign in again.
+                        </p>
+                        <label className="flex items-start gap-2 pl-6 text-sm">
+                            <input type="checkbox" className="h-4 w-4 shrink-0 rounded border-input accent-primary" checked={form.endSessionRedirect} onChange={(e) => set("endSessionRedirect", e.target.checked)} />
+                            <span>Signing out here also signs out at the provider <span className="text-xs text-muted-foreground">(sends the browser to the provider&apos;s sign-out page; register the console&apos;s sign-in page as an allowed post sign-out address there)</span></span>
+                        </label>
+                        <div className="grid gap-1 pl-6">
+                            <div className="text-xs font-medium">Sign-out addresses to register at the provider</div>
+                            <div className="text-xs text-muted-foreground">
+                                Front-channel logout URL (Entra: Authentication &gt; Front-channel logout URL): <code className="select-all break-all rounded bg-muted px-1">{saved.logoutUrls.frontChannel}</code>
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                                Back-channel logout URL (where the provider supports it): <code className="select-all break-all rounded bg-muted px-1">{saved.logoutUrls.backChannel}</code>
+                            </div>
+                            <div className="text-xs text-muted-foreground">These are optional: without them, a session still ends at the next check.</div>
+                        </div>
+                    </>
+                ) : null}
+                {saved.sessionSyncEnabled ? (
+                    <div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs" role="status">
+                        <div className="font-medium">Last results</div>
+                        <div className="mt-1 grid gap-0.5 text-muted-foreground">
+                            <span>{saved.sessionStats.activeSessions} single sign-on session(s) open, {saved.sessionStats.withRefreshToken} with a refresh token (checked silently), the rest end when the provider&apos;s sign-in token runs out.</span>
+                            <span>Last check: {saved.sessionStats.lastCheckedAt ? new Date(saved.sessionStats.lastCheckedAt).toLocaleString() : "none yet"}. Open sessions whose last check passed: {saved.sessionStats.lastCheckOk}; provider could not be reached: {saved.sessionStats.lastCheckFailed}.</span>
+                            <span>Ended in the last 24 hours: {saved.sessionStats.endedByProvider24h} by the provider, {saved.sessionStats.endedByFailedCheck24h} because the provider could not be checked.</span>
+                            <span>The Sessions tab shows when each session was last checked.</span>
+                        </div>
+                    </div>
+                ) : null}
             </div>
 
             <div className="rounded-xl border border-border/70 bg-card p-5 shadow-sm">

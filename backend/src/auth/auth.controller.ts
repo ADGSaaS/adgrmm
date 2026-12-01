@@ -12,6 +12,7 @@ import { Public } from "./public.decorator";
 import { AuditService } from "../audit/audit.service";
 import { SsoService } from "./sso.service";
 import { SecurityPolicyService } from "./security-policy.service";
+import { IdpSessionService } from "./idp-session.service";
 
 @ApiTags("auth")
 @Controller("api/auth")
@@ -23,6 +24,7 @@ export class AuthController {
         private readonly audit: AuditService,
         private readonly sso: SsoService,
         private readonly policy: SecurityPolicyService,
+        private readonly idp: IdpSessionService,
     ) { }
 
     /** Flattened permission keys for a user. */
@@ -212,6 +214,10 @@ export class AuthController {
         // The auth middleware skips this route, so the cookie is the only way to know who left.
         const token = (req as any).cookies?.[cookieName];
         const leaving = token ? await this.users.verify(token) : null;
+        // Optionally the browser goes on to sign out at the identity provider too (Administration > Single sign-on). Worked out before the session ends.
+        const sessionId = leaving && token ? await this.users.verifiedSessionId(token) : null;
+        const back = this.consoleOrigin(req);
+        const redirect = await this.idp.logoutRedirect(sessionId, back ? `${back}/login` : null);
         // Signing out ends the session itself, so a copy of the cookie stops working too.
         if (leaving?.id) await this.users.revokeSessionOfToken(token, leaving.id);
         if (leaving?.id) {
@@ -227,7 +233,15 @@ export class AuthController {
             path: "/",
             domain: process.env.AUTH_COOKIE_DOMAIN || undefined,
         });
-        return { ok: true };
+        return redirect ? { ok: true, redirect } : { ok: true };
+    }
+
+    /** The console's own address, from the page that made the request, when it is one of the configured console origins. */
+    private consoleOrigin(req: Request): string | null {
+        const trim = (s: string) => s.trim().replace(/\/+$/, "");
+        const origin = trim(String(req.headers.origin ?? ""));
+        const allowed = `${process.env.FRONTEND_ORIGINS || ""},${process.env.ALLOWED_ORIGIN || ""}`.split(",").map(trim).filter(Boolean);
+        return origin && allowed.includes(origin) ? origin : null;
     }
 
     @Public()

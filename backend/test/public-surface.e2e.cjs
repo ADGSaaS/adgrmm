@@ -10,6 +10,8 @@ const base = process.env.BASE_URL || "http://127.0.0.1:3901";
 const MEANT_TO_BE_PUBLIC = new Set([
     "GET /api/branding", "GET /healthz", "GET /healthz/email",
     "POST /api/auth/2fa/verify", "POST /api/auth/logout", "GET /api/auth/me", "GET /api/auth/sso/config", "GET /api/auth/sso/start", "GET /api/auth/sso/callback", "GET /api/auth/login-config",
+    // Provider logout calls: each is its own strict entry (never a prefix), rate limited, and says nothing beyond yes or no.
+    "GET /api/auth/sso/logout/frontchannel", "POST /api/auth/sso/logout/backchannel",
     "POST /api/auth-legacy/2fa/verify", "POST /api/auth-legacy/logout", "GET /api/auth-legacy/me",
     "POST /api/agent/enroll", "GET /api/provisioning/agent-packages/{os}", "GET /api/support-mailbox/callback",
     "GET /api/portal/config", "GET /api/portal/auth/link/{token}", "POST /api/portal/auth/set-password", "POST /api/portal/auth/forgot",

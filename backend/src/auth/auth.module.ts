@@ -13,6 +13,8 @@ import { UserAuthService } from "./user-auth.service";
 import { LegacyAuthController } from "./user-auth.controller";
 import { SsoController, SsoAdminController } from "./sso.controller";
 import { SsoService } from "./sso.service";
+import { IdpSessionService } from "./idp-session.service";
+import { IdpSessionSweeper } from "./idp-session.sweeper";
 import { SecurityPolicyService } from "./security-policy.service";
 import { LoginConfigController, SecurityPolicyController } from "./security-policy.controller";
 
@@ -54,6 +56,8 @@ const EXPIRES_IN_SECONDS = parseExpiresToSeconds(process.env.JWT_EXPIRES, 60 * 6
     AuthService,
     UserAuthService,
     SsoService,
+    IdpSessionService,
+    IdpSessionSweeper,
     SecurityPolicyService,
     WsAuthService,
     AuthRateLimiter,
@@ -65,6 +69,7 @@ const EXPIRES_IN_SECONDS = parseExpiresToSeconds(process.env.JWT_EXPIRES, 60 * 6
   exports: [
     AuthService,
     UserAuthService,
+    IdpSessionService,
     WsAuthService,
     SecurityPolicyService,
     AuthRateLimiter,

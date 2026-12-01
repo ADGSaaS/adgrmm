@@ -21,6 +21,10 @@ type SessionRow = {
     lastSeenAt: string;
     trusted: boolean;
     current: boolean;
+    /** Signed in through single sign-on, and when the identity provider was last asked about it. */
+    idpBacked?: boolean;
+    idpCheckedAt?: string | null;
+    idpLastResult?: string | null;
 };
 type Page = { total: number; items: SessionRow[] };
 
@@ -148,6 +152,11 @@ export default function SessionsTab({ push }: { push: ToastFn }) {
                                     {describeAgent(s.userAgent)}
                                     {s.current ? <span className="ml-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-xs">This session</span> : null}
                                     {s.trusted ? <span className="ml-2 rounded-full border px-2 py-0.5 text-xs text-muted-foreground">Trusted</span> : null}
+                                    {s.idpBacked ? (
+                                        <div className="mt-1 text-xs text-muted-foreground" title={s.idpCheckedAt ? new Date(s.idpCheckedAt).toLocaleString() : undefined}>
+                                            Single sign-on · IdP checked {s.idpCheckedAt ? ago(s.idpCheckedAt) : "not yet"}{s.idpLastResult === "error" ? " (provider could not be reached)" : ""}
+                                        </div>
+                                    ) : null}
                                 </td>
                                 <td className="p-2 font-mono text-xs">{s.ip ?? "unknown"}</td>
                                 <td className="p-2 text-muted-foreground" title={new Date(s.createdAt).toLocaleString()}>{ago(s.createdAt)}</td>

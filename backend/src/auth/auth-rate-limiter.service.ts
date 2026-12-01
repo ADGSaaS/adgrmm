@@ -23,6 +23,24 @@ export class AuthRateLimiter {
         return clientAddress(req) ?? req.socket?.remoteAddress ?? "unknown";
     }
 
+    private readonly buckets = new Map<string, Entry>();
+
+    /**
+     * A plain request budget for public endpoints that take no credentials (provider logout calls): at most `max` calls per `windowMs`
+     * per key. Throws 429 when spent.
+     */
+    assertRate(key: string, max: number, windowMs: number): void {
+        const now = Date.now();
+        const e = this.buckets.get(key);
+        if (!e || e.resetAt <= now) {
+            if (this.buckets.size >= MAX_TRACKED_KEYS) this.buckets.clear();
+            this.buckets.set(key, { count: 1, resetAt: now + windowMs });
+            return;
+        }
+        e.count += 1;
+        if (e.count > max) throw new HttpException("Too many requests.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+
     assertAllowed(ip: string, account?: string): void {
         const blocked =
             this.isBlocked(`ip:${ip}`, MAX_IP_FAILURES) ||

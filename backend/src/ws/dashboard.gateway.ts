@@ -82,11 +82,13 @@ export class DashboardGateway implements OnModuleInit, OnModuleDestroy {
             }
 
             let userId = "";
+            let sessionId: string | undefined;
             try {
                 const payload: any = await this.jwt.verifyAsync(token, { secret: this.jwtSecret });
                 userId = String(payload?.sub || payload?.id || "");
                 if (!userId) throw new Error("No sub in JWT");
                 if (!(await this.wsAuth.isUsableUserToken(payload))) throw new Error("Session is not valid");
+                sessionId = payload?.jti != null ? String(payload.jti) : undefined;
             } catch (e: any) {
                 this.closeWithPolicy(socket, 4401, `Invalid auth token: ${e?.message || e}`);
                 return;
@@ -95,7 +97,7 @@ export class DashboardGateway implements OnModuleInit, OnModuleDestroy {
             // ---- Register socket ----
             try {
                 socket.subscriptions = socket.subscriptions ?? new Set<string>();
-                this.uiSockets.add(userId, socket);
+                this.uiSockets.add(userId, socket, sessionId);
 
                 // Frontend expects this exact message to begin subscribing
                 socket.send(safeJson({ t: "welcome", userId }));

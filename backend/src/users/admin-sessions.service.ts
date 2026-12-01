@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
 import { loadPolicy } from "../auth/security-policy";
+import { announceSessionsEnded } from "../auth/session-events";
 import type { Actor } from "../access/grant-rules";
 import { UsersService } from "./users.service";
 
@@ -21,6 +22,9 @@ type Row = {
     last_seen_at: Date;
     trusted: boolean | null;
     roles: string[] | null;
+    idp_backed: boolean | null;
+    idp_checked_at: Date | null;
+    idp_last_result: string | null;
 };
 
 @Injectable()
@@ -54,8 +58,9 @@ export class AdminSessionsService {
             this.prisma.$queryRaw<Row[]>`
                 SELECT s.id::text AS id, s.user_id::text AS user_id, u.email::text AS email, u.first_name, u.last_name,
                        s.user_agent, host(s.ip_address) AS ip_address, s.created_at, s.last_seen_at, s.trusted,
+                       s.idp_backed, ss.last_checked_at AS idp_checked_at, ss.last_result AS idp_last_result,
                        (SELECT array_agg(r.name ORDER BY r.name) FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE ur.user_id = u.id) AS roles
-                  FROM sessions s JOIN users u ON u.id = s.user_id
+                  FROM sessions s JOIN users u ON u.id = s.user_id LEFT JOIN sso_sessions ss ON ss.session_id = s.id
                  WHERE ${cond}
                  ORDER BY s.last_seen_at DESC, s.created_at DESC
                  LIMIT ${limit} OFFSET ${offset}`,
@@ -76,6 +81,10 @@ export class AdminSessionsService {
                 createdAt: r.created_at,
                 lastSeenAt: r.last_seen_at,
                 trusted: !!r.trusted,
+                // Signed in through single sign-on: when the identity provider was last asked, and what it said.
+                idpBacked: !!r.idp_backed,
+                idpCheckedAt: r.idp_checked_at,
+                idpLastResult: r.idp_last_result,
                 current: !!currentJti && r.id === currentJti,
             })),
         };
@@ -92,6 +101,7 @@ export class AdminSessionsService {
         await this.users.assertCanEndSessions(actor, s[0].user_id);
         const { count } = await this.prisma.sessions.updateMany({ where: { id: sessionId, revoked_at: null }, data: { revoked_at: new Date() } });
         if (count === 0) throw new NotFoundException("Session not found.");
+        announceSessionsEnded([sessionId]);
         return { revoked: count, userId: s[0].user_id, email: s[0].email };
     }
 
@@ -102,10 +112,13 @@ export class AdminSessionsService {
         if (!u) throw new NotFoundException("User not found.");
         await this.users.assertCanEndSessions(actor, userId);
         const keep = actor.id === userId && currentJti && isCanonicalUuid(currentJti) ? currentJti : null;
+        const live = await this.prisma.sessions.findMany({ where: { user_id: userId, revoked_at: null, ...(keep ? { id: { not: keep } } : {}) }, select: { id: true } });
         const { count } = await this.prisma.sessions.updateMany({
             where: { user_id: userId, revoked_at: null, ...(keep ? { id: { not: keep } } : {}) },
             data: { revoked_at: new Date() },
         });
+        // Sockets opened with those sessions close with them.
+        announceSessionsEnded(live.map((s) => s.id));
         return { revoked: count, userId, email: String(u.email) };
     }
 }

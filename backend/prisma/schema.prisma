@@ -969,7 +969,12 @@ model sessions {
   created_at    DateTime  @default(now()) @db.Timestamptz(6)
   last_seen_at  DateTime  @default(now()) @db.Timestamptz(6)
   revoked_at    DateTime? @db.Timestamptz(6)
+  /// Signed in through single sign-on: the provider side is in sso_sessions.
+  idp_backed    Boolean   @default(false)
+  /// Why it ended when that was not the person signing out ("idp_session_ended", "idp_check_failed").
+  end_reason    String?
   users         users     @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sso_sessions  sso_sessions?
 }
 
 model site_enrollment_keys {
@@ -2202,6 +2207,14 @@ model sso_config {
   default_role_id String?  @db.Uuid
   allowed_domains String   @default("")
   password_login  Boolean  @default(true)
+  /// Keep console sessions in step with the provider (default off).
+  session_sync_enabled Boolean @default(false)
+  session_check_mins   Int     @default(15)
+  /// 0 means no cap beyond the provider's own lifetime.
+  session_max_age_mins Int     @default(0)
+  /// How long a provider outage is tolerated before sessions end. 0 ends them at the first failed check.
+  session_outage_mins  Int     @default(60)
+  end_session_redirect Boolean @default(false)
   created_at      DateTime @default(now()) @db.Timestamptz(6)
   updated_at      DateTime @default(now()) @db.Timestamptz(6)
 }
@@ -2219,6 +2232,43 @@ model sso_identities {
 
   @@unique([issuer, subject])
   @@unique([user_id, issuer])
+}
+
+/// The provider side of a single sign-on console session. Tokens are sealed (secret-box).
+model sso_sessions {
+  session_id           String    @id @db.Uuid
+  organization_id      String    @db.Uuid
+  issuer               String
+  subject              String
+  sid                  String?
+  id_token_exp         DateTime? @db.Timestamptz(6)
+  auth_time            DateTime? @db.Timestamptz(6)
+  refresh_token        String?
+  id_token_hint        String?
+  token_expires_at     DateTime? @db.Timestamptz(6)
+  token_ext_expires_at DateTime? @db.Timestamptz(6)
+  max_age_at           DateTime? @db.Timestamptz(6)
+  last_checked_at      DateTime? @db.Timestamptz(6)
+  next_check_at        DateTime? @db.Timestamptz(6)
+  last_result          String?
+  failures             Int       @default(0)
+  first_failure_at     DateTime? @db.Timestamptz(6)
+  created_at           DateTime  @default(now()) @db.Timestamptz(6)
+  sessions             sessions  @relation(fields: [session_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([issuer, sid])
+  @@index([issuer, subject])
+  @@index([next_check_at])
+}
+
+/// Back-channel logout tokens already used.
+model sso_logout_jtis {
+  issuer     String
+  jti        String
+  expires_at DateTime @db.Timestamptz(6)
+
+  @@id([issuer, jti])
+  @@index([expires_at])
 }
 
 /// A sign-in in progress, kept for a few minutes.

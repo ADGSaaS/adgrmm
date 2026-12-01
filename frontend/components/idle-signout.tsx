@@ -20,7 +20,7 @@ export default function IdleSignOut() {
         // The sign-in page and public pages have nobody to sign out.
         const onPublicPage = () => /^\/(login|forgot-password|pay|portal)(\/|$)/.test(window.location.pathname);
 
-        const goToLogin = (reason: "idle" | "expired") => {
+        const goToLogin = (reason: "idle" | "expired" | "idp") => {
             if (leaving.current || onPublicPage()) return;
             leaving.current = true;
             const next = encodeURIComponent(window.location.pathname + window.location.search);
@@ -41,7 +41,7 @@ export default function IdleSignOut() {
                 const res = await fetch(`${API_BASE}/api/auth/me`, { credentials: "include", cache: "no-store" });
                 if (res.status === 401) {
                     const body = await res.json().catch(() => null);
-                    goToLogin(body?.code === "idle_timeout" ? "idle" : "expired");
+                    goToLogin(body?.code === "idle_timeout" ? "idle" : body?.code === "idp_session_ended" ? "idp" : "expired");
                     return;
                 }
                 if (!res.ok) return;

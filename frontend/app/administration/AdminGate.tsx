@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
+import { sessionEndedReason } from "@/lib/session-ended";
 import TopBar from "@/components/top-bar";
 import { EntitlementsBanner } from "@/components/entitlements-bar";
 
@@ -51,7 +52,14 @@ export default function AdminGate({ children }: { children: React.ReactNode }) {
             try {
                 const base = getApiBase();
                 const res = await fetch(`${base}/api/auth/me`, { credentials: "include" });
-                if (!res.ok) throw new Error(String(res.status));
+                if (!res.ok) {
+                    const why = await sessionEndedReason(res);
+                    if (why) {
+                        if (!cancelled) router.replace(`/login?next=/administration&reason=${why}`);
+                        return;
+                    }
+                    throw new Error(String(res.status));
+                }
                 const data: MeResponse = await res.json();
 
                 if (cancelled) return;

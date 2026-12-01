@@ -22,6 +22,7 @@ import {
     verifyIdToken,
 } from "./oidc";
 import { trimTrailing } from "../common/text-util";
+import { IdpLogin, SYNC_LIMITS, loginRequest, syncFromRow } from "./idp-session.service";
 
 export type SsoPublic = { enabled: boolean; displayName: string; passwordLogin: boolean };
 
@@ -33,6 +34,12 @@ export type SsoAdmin = SsoPublic & {
     jitEnabled: boolean;
     defaultRoleId: string | null;
     allowedDomains: string;
+    /** Keep console sessions in step with the provider (see idp-session.service.ts). */
+    sessionSyncEnabled: boolean;
+    sessionCheckMins: number;
+    sessionMaxAgeMins: number;
+    sessionOutageMins: number;
+    endSessionRedirect: boolean;
     redirectUri?: string;
 };
 
@@ -80,6 +87,11 @@ export class SsoService {
             jitEnabled: r?.jit_enabled ?? false,
             defaultRoleId: r?.default_role_id ?? null,
             allowedDomains: r?.allowed_domains ?? "",
+            sessionSyncEnabled: syncFromRow(r).enabled,
+            sessionCheckMins: syncFromRow(r).checkMins,
+            sessionMaxAgeMins: syncFromRow(r).maxAgeMins,
+            sessionOutageMins: syncFromRow(r).outageMins,
+            endSessionRedirect: syncFromRow(r).endSessionRedirect,
         };
     }
 
@@ -96,9 +108,15 @@ export class SsoService {
             defaultRoleId?: string | null;
             allowedDomains?: string;
             passwordLogin?: boolean;
+            sessionSyncEnabled?: boolean;
+            sessionCheckMins?: number;
+            sessionMaxAgeMins?: number;
+            sessionOutageMins?: number;
+            endSessionRedirect?: boolean;
         }
     ): Promise<SsoAdmin> {
         const cur = await this.row(orgId);
+        const curSync = syncFromRow(cur);
         const next = {
             enabled: input.enabled ?? cur?.enabled ?? false,
             display_name: (input.displayName ?? cur?.display_name ?? "Single sign-on").trim().slice(0, 60) || "Single sign-on",
@@ -109,7 +127,21 @@ export class SsoService {
             default_role_id: input.defaultRoleId !== undefined ? input.defaultRoleId : cur?.default_role_id ?? null,
             allowed_domains: (input.allowedDomains ?? cur?.allowed_domains ?? "").trim().toLowerCase(),
             password_login: input.passwordLogin ?? cur?.password_login ?? true,
+            session_sync_enabled: input.sessionSyncEnabled ?? curSync.enabled,
+            session_check_mins: input.sessionCheckMins ?? curSync.checkMins,
+            session_max_age_mins: input.sessionMaxAgeMins ?? curSync.maxAgeMins,
+            session_outage_mins: input.sessionOutageMins ?? curSync.outageMins,
+            end_session_redirect: input.endSessionRedirect ?? curSync.endSessionRedirect,
         };
+        for (const [key, label, limits] of [
+            ["session_check_mins", "How often to check", SYNC_LIMITS.checkMins],
+            ["session_max_age_mins", "The maximum session age", SYNC_LIMITS.maxAgeMins],
+            ["session_outage_mins", "How long a provider outage is tolerated", SYNC_LIMITS.outageMins],
+        ] as const) {
+            const v = next[key];
+            if (!Number.isInteger(v) || v < limits[0] || v > limits[1]) throw new BadRequestException(`${label} must be a whole number of minutes from ${limits[0]} to ${limits[1]}.`);
+        }
+        if (next.session_max_age_mins > 0 && next.session_max_age_mins < 15) throw new BadRequestException("The maximum session age is 0 (no cap) or at least 15 minutes.");
 
         if (next.issuer) {
             try {
@@ -196,14 +228,16 @@ export class SsoService {
         await this.prisma.sso_login_states.create({
             data: { state, organization_id: orgId, nonce, code_verifier: verifier, return_to: back ? `${back.origin}${back.path}` : null, expires_at: new Date(Date.now() + STATE_MS) },
         });
-        return authorizationUrl(d, { clientId: r.client_id, redirectUri, scopes: r.scopes, state, nonce, challenge });
+        // A refresh token (offline_access) is only asked for when sessions are kept in step with the provider.
+        const asked = loginRequest(d.issuer, r.scopes, !!r.session_sync_enabled);
+        return authorizationUrl(d, { clientId: r.client_id, redirectUri, scopes: asked.scopes, state, nonce, challenge, extra: asked.extra });
     }
 
     /**
      * The provider sent the person back with a code. Returns who signed in and where to send them.
      * An error carries `returnTo` once the sign-in was found, so the person lands back on the sign-in page.
      */
-    async finish(state: string, code: string, redirectUri: string): Promise<{ userId: string; email: string; returnTo: string | null }> {
+    async finish(state: string, code: string, redirectUri: string): Promise<{ userId: string; email: string; returnTo: string | null; idp: IdpLogin }> {
         if (!/^[0-9a-f]{48}$/.test(state)) throw new OidcError("That sign-in link is not valid. Start again.", "sso_expired");
         // Taken in one step, so a link used twice finds nothing the second time.
         const rows = await this.prisma.$queryRaw<{ org: string; nonce: string; verifier: string; return_to: string | null }[]>`
@@ -216,16 +250,16 @@ export class SsoService {
             const cfg = await this.row(st.org);
             if (!cfg?.enabled || !cfg.issuer || !cfg.client_id || !cfg.client_secret) throw new OidcError("Single sign-on is not turned on.", "sso_off");
             const d = await this.oidc.discover(cfg.issuer);
-            const { idToken } = await this.oidc.exchangeCode(d, {
+            const tokens = await this.oidc.exchangeCode(d, {
                 clientId: cfg.client_id,
                 clientSecret: decryptSecret(cfg.client_secret),
                 redirectUri,
                 code,
                 verifier: st.verifier,
             });
-            const claims = await this.oidc.verifyIdToken(d, idToken, { clientId: cfg.client_id, nonce: st.nonce });
+            const claims = await this.oidc.verifyIdToken(d, tokens.idToken, { clientId: cfg.client_id, nonce: st.nonce });
             const userId = await this.resolveUser(st.org, cfg, d.issuer, claims);
-            return { userId, email: claims.email!, returnTo: st.return_to };
+            return { userId, email: claims.email!, returnTo: st.return_to, idp: { orgId: st.org, issuer: d.issuer, claims, tokens } };
         } catch (e: any) {
             const err = e instanceof OidcError ? e : new OidcError("The sign-in could not be completed.", "sso_failed");
             if (!(e instanceof OidcError)) this.log.warn(`SSO sign-in failed: ${e?.message ?? e}`);
