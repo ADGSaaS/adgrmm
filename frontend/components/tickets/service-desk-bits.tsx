@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { FilterSelect, SegmentedTabs } from "@/components/list-controls";
 import { jfetch } from "@/lib/api";
 
-type Counts = { open: number; mine: number; unassigned: number; noQueue: number; breached: number; queues: { id: string; name: string; enabled: boolean; open: number; unassigned: number }[] };
+type Counts = { open: number; mine: number; myGroups?: number; myGroupsWaiting?: number; unassigned: number; noQueue: number; breached: number; queues: { id: string; name: string; enabled: boolean; open: number; unassigned: number }[] };
 
 const SLA_OPTIONS = [
     { value: "any", label: "Any SLA" },
@@ -31,6 +31,7 @@ export function useServiceDeskFilters() {
     const [counts, setCounts] = React.useState<Counts | null>(null);
     const [available, setAvailable] = React.useState(true);
 
+    const [tick, setTick] = React.useState(0);
     React.useEffect(() => {
         let stopped = false;
         const load = () => {
@@ -42,7 +43,7 @@ export function useServiceDeskFilters() {
         load();
         const t = window.setInterval(load, 30_000);
         return () => { stopped = true; window.clearInterval(t); };
-    }, []);
+    }, [tick]);
 
     const qs = React.useMemo(() => {
         const p = new URLSearchParams();
@@ -79,7 +80,7 @@ export function useServiceDeskFilters() {
         </>
     ) : null;
 
-    return { qs, active: qs.length > 0, controls, counts, queues: counts?.queues ?? [], view, setView, queue, setQueue, sla, setSla };
+    return { qs, active: qs.length > 0, controls, counts, reloadCounts: () => setTick((n) => n + 1), queues: counts?.queues ?? [], view, setView, queue, setQueue, sla, setSla };
 }
 
 type Notice = { id: string; kind: string; title: string; body: string; ticketId: string | null; createdAt: string };

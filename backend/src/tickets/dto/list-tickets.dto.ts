@@ -48,6 +48,18 @@ export class ListTicketsQuery {
   @IsString()
   assignee?: string;
 
+  /** The team a ticket was handed to: "mine" (any of my groups), "none", or a group's id. With assignee=unassigned: still waiting in that team. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  group?: string;
+
+  /** "all": tickets that have every one of the tags; otherwise any of them. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(5)
+  tagMatch?: string;
+
   /** Only tickets whose SLA is: breached, warning, at_risk (either), paused, ok or none. */
   @IsOptional()
   @IsString()

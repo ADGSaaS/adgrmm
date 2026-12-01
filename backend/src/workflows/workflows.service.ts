@@ -66,8 +66,14 @@ export class WorkflowsService implements OnModuleInit, OnModuleDestroy {
                 if (!s) throw new BadRequestException("The script to run does not exist.");
             }
             if (a.type === "assign") {
-                const u = (await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.users WHERE id = ${a.userId}::uuid`)[0];
-                if (!u) throw new BadRequestException("The technician to assign the ticket to does not exist.");
+                if (a.userId) {
+                    const u = (await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.users WHERE id = ${a.userId}::uuid`)[0];
+                    if (!u) throw new BadRequestException("The technician to assign the ticket to does not exist.");
+                }
+                if (a.groupId) {
+                    const g = (await this.prisma.$queryRaw<Array<{ id: string }>>`SELECT id FROM public.user_groups WHERE id = ${a.groupId}::uuid`)[0];
+                    if (!g) throw new BadRequestException("The team to assign the ticket to does not exist.");
+                }
             }
         }
         return rule;
@@ -195,7 +201,7 @@ export class WorkflowsService implements OnModuleInit, OnModuleDestroy {
         const req = { user: { organizationId: orgId, name: "ADG RMM Workflows" } };
         if (a.type === "set_priority" || a.type === "assign") {
             if (!ctx.ticketId) throw new Error("There is no ticket to change (the step that makes it did not work).");
-            await this.tickets.update(ctx.ticketId, (a.type === "set_priority" ? { priority: a.priority } : { assigneeUserId: a.userId }) as any, req);
+            await this.tickets.update(ctx.ticketId, (a.type === "set_priority" ? { priority: a.priority } : { ...(a.userId ? { assigneeUserId: a.userId } : {}), ...(a.groupId ? { assignedGroupId: a.groupId } : {}) }) as any, req);
             return a.type === "set_priority" ? `Set the priority to ${a.priority}.` : "Assigned the ticket.";
         }
         if (a.type === "create_ticket") {
@@ -231,7 +237,7 @@ export class WorkflowsService implements OnModuleInit, OnModuleDestroy {
         const would = allHold(rule.conditions ?? [], f.facts);
         return {
             sample: f.facts, wouldRun: would,
-            actions: would ? rule.actions.map((a) => a.type === "create_ticket" ? `Create ticket "${fill(a.subject, f.facts, 300)}"` : a.type === "notify" ? `Send notice "${fill(a.subject, f.facts, 200)}"` : a.type === "set_priority" ? `Set the ticket priority to ${a.priority}` : a.type === "assign" ? "Assign the ticket to the chosen technician" : "Run the script on the computer") : [],
+            actions: would ? rule.actions.map((a) => a.type === "create_ticket" ? `Create ticket "${fill(a.subject, f.facts, 300)}"` : a.type === "notify" ? `Send notice "${fill(a.subject, f.facts, 200)}"` : a.type === "set_priority" ? `Set the ticket priority to ${a.priority}` : a.type === "assign" ? (a.groupId && !a.userId ? "Assign the ticket to the chosen team" : "Assign the ticket to the chosen technician") : "Run the script on the computer") : [],
             note: would ? "These conditions hold for the newest event of this kind. Nothing was run." : "These conditions do not hold for the newest event of this kind. Nothing was run.",
         };
     }

@@ -9,7 +9,7 @@ export type Action =
     | { type: "notify"; subject: string; message: string }
     | { type: "run_script"; scriptId: string }
     | { type: "set_priority"; priority: "low" | "medium" | "high" | "urgent" }
-    | { type: "assign"; userId: string };
+    | { type: "assign"; userId?: string; /** Hand the ticket to a team (a group). */ groupId?: string };
 
 export type Rule = {
     id: string; name: string; enabled: boolean; trigger: string; conditions: Condition[]; actions: Action[]; cooldownMinutes: number;

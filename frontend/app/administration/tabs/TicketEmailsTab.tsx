@@ -1,6 +1,6 @@
 "use client";
 
-// Ticket emails: which emails the service desk sends during a ticket's life (received, reply, resolved, closed, assigned), to whom,
+// Ticket emails: which emails the service desk sends during a ticket's life (received, reply, resolved, closed, assigned, assigned to a team), to whom,
 // and with which template. One row per event, one column per recipient. Defaults are what the system did before these settings
 // existed: only the reply to the requester is on. A customer can have settings of their own.
 import * as React from "react";
@@ -22,6 +22,48 @@ type Matrix = { scope: string; events: EventRow[]; templates: { key: string; lab
 type Options = { clients: { id: string; name: string }[] };
 
 const SOURCE: Record<EventRow["source"], string> = { default: "Default", global: "Set for all customers", customer: "Set for this customer" };
+
+type GroupMode = "off" | "in_app" | "email";
+const GROUP_MODES: { value: GroupMode; label: string; hint: string }[] = [
+    { value: "in_app", label: "In-app notice only", hint: "Each member sees a notice at the top of the Tickets list. No email is sent." },
+    { value: "email", label: "Email all members", hint: "Each member gets the notice and an email (the \"Ticket assigned to a team\" template, edited with the pencil below)." },
+    { value: "off", label: "Off", hint: "Nobody is told. The ticket still appears in the members' Assigned to my groups filter." },
+];
+
+/** What happens when a ticket is handed to a team (a user group): who is told, and how. */
+function GroupNotifyCard({ push, onChanged }: { push: ToastFn; onChanged: () => void }) {
+    const [mode, setMode] = React.useState<GroupMode | null>(null);
+    const [busy, setBusy] = React.useState(false);
+    React.useEffect(() => { jfetch<{ mode: GroupMode }>("/api/admin/ticket-group-settings").then((r) => setMode(r.mode)).catch(() => setMode(null)); }, []);
+    if (!mode) return null;
+    async function choose(next: GroupMode) {
+        setBusy(true);
+        try {
+            const r = await jfetch<{ mode: GroupMode }>("/api/admin/ticket-group-settings", { method: "PUT", body: { mode: next } });
+            setMode(r.mode);
+            push({ title: "Saved", kind: "success" });
+            onChanged();
+        } catch (e) {
+            push({ title: "Could not save", desc: messageOf(e), kind: "destructive" });
+        } finally {
+            setBusy(false);
+        }
+    }
+    return (
+        <fieldset className="grid gap-2 rounded-lg border p-4" disabled={busy}>
+            <legend className="px-1 text-sm font-medium">When a ticket is assigned to a team (a group)</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+                {GROUP_MODES.map((o) => (
+                    <label key={o.value} className={`flex cursor-pointer items-start gap-2 rounded-md border p-3 text-sm ${mode === o.value ? "border-primary bg-primary/5" : ""}`}>
+                        <input type="radio" name="group-notify" className="mt-1" checked={mode === o.value} onChange={() => void choose(o.value)} />
+                        <span><span className="block font-medium">{o.label}</span><span className="block text-xs text-muted-foreground">{o.hint}</span></span>
+                    </label>
+                ))}
+            </div>
+            <p className="text-xs text-muted-foreground">The person who assigns the ticket is never notified of their own action. Groups are managed in Groups.</p>
+        </fieldset>
+    );
+}
 
 export default function TicketEmailsTab({ push }: { push: ToastFn }) {
     const [scope, setScope] = React.useState("all");
@@ -86,6 +128,8 @@ export default function TicketEmailsTab({ push }: { push: ToastFn }) {
                 </p>
             </div>
 
+            <GroupNotifyCard push={push} onChanged={() => void load(scope)} />
+
             <div className="flex flex-wrap items-center gap-2 text-sm">
                 <label htmlFor="te-scope" className="font-medium">Settings for</label>
                 <select id="te-scope" value={scope} onChange={(e) => setScope(e.target.value)} className="h-10 max-w-full rounded-md border border-input bg-background px-3 text-sm">
@@ -124,7 +168,7 @@ export default function TicketEmailsTab({ push }: { push: ToastFn }) {
                                         <input type="checkbox" className="h-4 w-4" checked={d.toRequester} disabled={!e.requesterAllowed} onChange={(ev) => patch(e.event, { toRequester: ev.target.checked })} aria-label={`${e.label}: send to the requester`} />
                                     </td>
                                     <td className="p-2">
-                                        <input type="checkbox" className="h-4 w-4" checked={d.toAssignee} disabled={!e.assigneeAllowed} onChange={(ev) => patch(e.event, { toAssignee: ev.target.checked })} aria-label={`${e.label}: send to the assignee`} />
+                                        <input type="checkbox" className="h-4 w-4" checked={d.toAssignee} disabled={!e.assigneeAllowed} onChange={(ev) => patch(e.event, { toAssignee: ev.target.checked })} aria-label={e.event === "group_assigned" ? `${e.label}: send to every member of the team` : `${e.label}: send to the assignee`} title={e.event === "group_assigned" ? "Every member of the team" : undefined} />
                                     </td>
                                     <td className="p-2"><Input value={d.extra} onChange={(ev) => patch(e.event, { extra: ev.target.value })} placeholder="a@example.com, b@example.com" className="min-w-[12rem]" aria-label={`${e.label}: extra addresses`} /></td>
                                     <td className="p-2">

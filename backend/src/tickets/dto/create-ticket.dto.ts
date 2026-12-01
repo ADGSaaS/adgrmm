@@ -1,4 +1,4 @@
-import { IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 
 export class CreateTicketDto {
   // Preferred
@@ -38,6 +38,19 @@ export class CreateTicketDto {
   @IsOptional()
   @IsUUID()
   assigneeUserId?: string;
+
+  /** The team (a user group) the ticket is handed to. The person is set apart (assigneeUserId). */
+  @IsOptional()
+  @IsUUID()
+  assignedGroupId?: string;
+
+  /** Tags to put on the ticket. They are trimmed and lower-cased; at most 20. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
 
   @IsOptional()
   @IsUUID()

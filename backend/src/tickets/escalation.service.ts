@@ -1,6 +1,7 @@
 // Escalation with levels: the settings (names and targets, per customer if wanted), moving a ticket up or down a level,
 // and what happened to it. The rules themselves are in escalation.core.ts.
-import { BadRequestException, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, Logger, NotFoundException, Optional } from "@nestjs/common";
+import { TicketGroupsService } from "./ticket-groups.service";
 import { randomUUID } from "crypto";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
 import { PrismaService } from "../storage/prisma.service";
@@ -41,6 +42,7 @@ export class EscalationService {
         private readonly webhooks: WebhooksService,
         private readonly smtp: SmtpService,
         private readonly templates: EmailTemplatesService,
+        @Optional() private readonly teams?: TicketGroupsService,
     ) { }
 
     /* ------------------------------ reading the settings ------------------------------ */
@@ -183,24 +185,28 @@ export class EscalationService {
     }
 
     /** The person a ticket goes to at a level. Null leaves the ticket with whoever has it. */
-    async pick(orgId: string, level: LevelRow | undefined, current: string | null): Promise<{ userId: string | null; note?: string }> {
+    async pick(orgId: string, level: LevelRow | undefined, current: string | null): Promise<{ userId: string | null; groupId?: string; note?: string }> {
         if (!level || level.targetKind === "none") return { userId: null };
         const ids = await this.candidates(orgId, level.targetKind, level.targetId);
-        if (!ids.length) return { userId: null, note: `Nobody is available at ${level.name}, so the ticket kept its assignee.` };
-        if (ids.length === 1) return { userId: ids[0] };
+        // A level whose target is a group hands the ticket to that team (the same field Assign to a team uses), and a member of it takes it.
+        const groupId = level.targetKind === "group" && level.targetId ? level.targetId : undefined;
+        if (!ids.length) return { userId: null, ...(groupId ? { groupId } : {}), note: `Nobody is available at ${level.name}, so the ticket kept its assignee.` };
+        if (ids.length === 1) return { userId: ids[0], ...(groupId ? { groupId } : {}) };
         // Whoever already has the ticket may stay when the team is the target: it is not moved from one person to the same team.
-        if (current && ids.includes(current)) return { userId: current };
+        if (current && ids.includes(current)) return { userId: current, ...(groupId ? { groupId } : {}) };
         const counts = await this.prisma.$queryRaw<{ id: string; open: number }[]>`
             SELECT u.id::text AS id, (SELECT count(*)::int FROM tickets t WHERE t.assignee_user_id = u.id AND t.status::text NOT IN ('resolved', 'closed')) AS open
               FROM users u WHERE u.id = ANY(${ids}::uuid[])`;
-        return { userId: leastLoaded(counts.map((c) => ({ id: c.id, open: c.open }))) };
+        return { userId: leastLoaded(counts.map((c) => ({ id: c.id, open: c.open }))), ...(groupId ? { groupId } : {}) };
     }
 
-    private async visible(req: any, row: { client_id: string | null; assignee_user_id: string | null }): Promise<boolean> {
+    private async visible(req: any, row: { client_id: string | null; assignee_user_id: string | null; assigned_group_id?: string | null }): Promise<boolean> {
         const me = userIdOf(req);
         const allowed = await this.access.allowedFor(me);
         if (!allowed) return true;
-        return (!!row.client_id && allowed.includes(row.client_id)) || (!!me && row.assignee_user_id === me);
+        if ((!!row.client_id && allowed.includes(row.client_id)) || (!!me && row.assignee_user_id === me)) return true;
+        // A ticket handed to a team is visible to the people in that team.
+        return !!me && !!row.assigned_group_id && !!(await this.prisma.user_group_members.findUnique({ where: { group_id_user_id: { group_id: row.assigned_group_id, user_id: me } }, select: { user_id: true } }));
     }
 
     /** Moves a ticket one level up or down. */
@@ -210,7 +216,7 @@ export class EscalationService {
         const cfg = await this.config(orgId);
         const t = await this.prisma.tickets.findFirst({
             where: { id: ticketId, organization_id: orgId },
-            select: { id: true, ticket_number: true, subject: true, client_id: true, status: true, priority: true, assignee_user_id: true, escalation_level: true },
+            select: { id: true, ticket_number: true, subject: true, client_id: true, status: true, priority: true, assignee_user_id: true, assigned_group_id: true, escalation_level: true },
         });
         if (!t || !(await this.visible(req, t))) throw new NotFoundException("Ticket not found");
         const levels = await this.levelsFor(orgId, t.client_id);
@@ -227,6 +233,7 @@ export class EscalationService {
         const toName = to.name;
         const picked = await this.pick(orgId, to, t.assignee_user_id);
         const newAssignee = picked.userId ?? t.assignee_user_id;
+        const newGroup = picked.groupId ?? t.assigned_group_id;
         const oldPriority = dbToApi(String(t.priority));
         const newPriority = direction === "up" && cfg.raisePriority ? raisePriority(oldPriority) : oldPriority;
         const actor = actorName(req);
@@ -237,7 +244,7 @@ export class EscalationService {
             // Moves are one at a time: if somebody else moved the ticket meanwhile, this one is refused instead of skipping a level.
             const done = await tx.tickets.updateMany({
                 where: { id: t.id, escalation_level: t.escalation_level },
-                data: { escalation_level: mv.to, escalated_at: now, updated_at: now, ...(newAssignee !== t.assignee_user_id ? { assignee_user_id: newAssignee } : {}), ...(newPriority !== oldPriority ? { priority: apiToDb(newPriority) as any } : {}) },
+                data: { escalation_level: mv.to, escalated_at: now, updated_at: now, ...(newAssignee !== t.assignee_user_id ? { assignee_user_id: newAssignee } : {}), ...(newGroup !== t.assigned_group_id ? { assigned_group_id: newGroup } : {}), ...(newPriority !== oldPriority ? { priority: apiToDb(newPriority) as any } : {}) },
             });
             if (done.count === 0) throw new BadRequestException("Somebody else just moved this ticket. Reload it and try again.");
             await tx.ticket_escalations.create({
@@ -246,6 +253,11 @@ export class EscalationService {
             const base = now.getTime();
             const changes: { field: string; from: string | null; to: string | null }[] = [{ field: "escalation", from: fromName, to: toName }];
             if (newAssignee !== t.assignee_user_id) changes.push({ field: "assignee", from: t.assignee_user_id, to: newAssignee });
+            if (newGroup !== t.assigned_group_id) {
+                const gs = await tx.user_groups.findMany({ where: { id: { in: [t.assigned_group_id, newGroup].filter((x): x is string => !!x) } }, select: { id: true, name: true } });
+                const gn = new Map(gs.map((g) => [g.id, g.name]));
+                changes.push({ field: "team", from: t.assigned_group_id ? gn.get(t.assigned_group_id) ?? null : null, to: newGroup ? gn.get(newGroup) ?? null : null });
+            }
             if (newPriority !== oldPriority) changes.push({ field: "priority", from: oldPriority, to: newPriority });
             await tx.ticket_activity.create({
                 data: { id: randomUUID(), ticket_id: t.id, kind: "note", body: escalationNote(direction, fromName, toName, actor, reason), attachments: [], time_worked_seconds: 0, notify_customer: false, author: actor, is_internal: true, is_handoff: false, created_at: new Date(base) },
@@ -259,8 +271,11 @@ export class EscalationService {
         if (newPriority !== oldPriority) await this.desk.onChanged(t.id, {}).catch(() => undefined);
         void this.webhooks.emitTicket("ticket.updated", t.id, { changes: [{ field: "escalation", from: fromName, to: toName }], changedBy: actor }, orgId);
 
+        // The team the ticket was handed to is told as Administration > Ticket emails says (the person who took it has the escalation email).
+        if (newGroup && newGroup !== t.assigned_group_id && this.teams) await this.teams.notifyAssigned({ ticketId: t.id, orgId, groupId: newGroup, actorUserId: me, actor });
+
         const notified = cfg.notify && direction === "up" && newAssignee && newAssignee !== me ? await this.notify(orgId, t, { assigneeId: newAssignee, fromName, toName, actor, reason, priority: newPriority }) : false;
-        return { ok: true, level: mv.to, levelName: toName, assigneeUserId: newAssignee, priority: newPriority, notified, ...(picked.note ? { note: picked.note } : {}) };
+        return { ok: true, level: mv.to, levelName: toName, assigneeUserId: newAssignee, assignedGroupId: newGroup, priority: newPriority, notified, ...(picked.note ? { note: picked.note } : {}) };
     }
 
     private async nameMap(tx: Pick<PrismaService, "users">, ids: (string | null)[]) {
@@ -302,7 +317,7 @@ export class EscalationService {
     async history(ticketId: string, req: any) {
         const orgId = orgOf(req);
         if (!isCanonicalUuid(ticketId)) throw new NotFoundException("Ticket not found");
-        const t = await this.prisma.tickets.findFirst({ where: { id: ticketId, organization_id: orgId }, select: { id: true, client_id: true, assignee_user_id: true } });
+        const t = await this.prisma.tickets.findFirst({ where: { id: ticketId, organization_id: orgId }, select: { id: true, client_id: true, assignee_user_id: true, assigned_group_id: true } });
         if (!t || !(await this.visible(req, t))) throw new NotFoundException("Ticket not found");
         const rows = await this.prisma.ticket_escalations.findMany({ where: { ticket_id: t.id }, orderBy: { created_at: "desc" }, take: 100 });
         const names = await this.nameMap(this.prisma, rows.flatMap((r) => [r.from_assignee_user_id, r.to_assignee_user_id]));

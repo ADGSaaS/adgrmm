@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
   UsePipes,
   ValidationPipe,
@@ -248,6 +249,16 @@ export class TicketsController {
     await this.ticketDevices.assertVisible(req, [...(dto.deviceId ? [dto.deviceId] : []), ...(dto.deviceIds ?? [])]);
     const id = await this.svc.create(dto, req, { enforceRequired: true });
     return { id };
+  }
+
+  /** Replaces the ticket's tags with this list (trimmed, lower-cased, at most 20). */
+  @Put(":id/tags")
+  @RequirePerm("tickets.write")
+  async setTags(@Param("id") id: string, @Body() body: { tags?: string[] }, @Req() req: any) {
+    if (!Array.isArray(body?.tags)) throw new BadRequestException("tags has to be a list.");
+    const ok = await this.svc.update(id, { tags: body.tags } as any, req);
+    if (!ok) throw new NotFoundException("Ticket not found");
+    return { ok: true, tags: await this.svc.tagsOfTicket(id) };
   }
 
   @Patch(":id")

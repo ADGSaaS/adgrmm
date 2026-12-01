@@ -7,7 +7,7 @@ import { BadRequestException } from "@nestjs/common";
 import { looksLikeEmail } from "../common/text-util";
 import { TICKET_EMAIL_KEYS } from "./email-template-registry";
 
-export const TICKET_EVENTS = ["received", "reply", "resolved", "closed", "assigned"] as const;
+export const TICKET_EVENTS = ["received", "reply", "resolved", "closed", "assigned", "group_assigned"] as const;
 export type TicketEvent = (typeof TICKET_EVENTS)[number];
 
 export type TicketEmailRule = {
@@ -70,6 +70,14 @@ export const TICKET_EVENT_INFO: TicketEventInfo[] = [
         label: "Ticket assigned",
         description: "A ticket is assigned to a technician (not when someone assigns it to themselves).",
         defaults: rule(false, false, true, "ticket_assigned"),
+        assigneeAllowed: true,
+        requesterAllowed: false,
+    },
+    {
+        event: "group_assigned",
+        label: "Ticket assigned to a team",
+        description: "A ticket is handed to a team (a user group). \"The assignee\" here means every member of that team. Off by default: the members still get a notice in the console unless Administration > Ticket emails says otherwise.",
+        defaults: rule(false, false, true, "ticket_group_assigned"),
         assigneeAllowed: true,
         requesterAllowed: false,
     },

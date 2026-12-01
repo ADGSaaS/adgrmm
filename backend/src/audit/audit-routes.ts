@@ -78,7 +78,7 @@ const storage = (action: string, extra: Partial<AuditRule> = {}): AuditRule => (
 const signIn: AuditRule = { action: "auth.signin", category: "auth", skip: true };
 const signOut: AuditRule = { action: "auth.signout", category: "auth", skip: true };
 
-const TICKET_FIELDS = ["subject", "title", "status", "priority", "customerId", "assigneeUserId", "deviceId", "dueAt", "customFields", "queueId"];
+const TICKET_FIELDS = ["subject", "title", "status", "priority", "customerId", "assigneeUserId", "deviceId", "dueAt", "customFields", "queueId", "assignedGroupId", "tags"];
 const REMOTE_DESKTOP_FIELDS = ["deviceId", "agentUuid", "host", "port"];
 
 const RULES: Record<string, AuditRule> = {
@@ -123,8 +123,8 @@ const RULES: Record<string, AuditRule> = {
     "PUT /api/admin/users/:id/groups": user("user.groups.change", { fields: ["groupIds"] }),
 
     // Groups
-    "POST /api/admin/groups": { action: "group.create", category: "group", targetType: "group", targetResponse: "id", labelBody: "name", fields: ["name", "description", "permissions", "scope", "memberIds"] },
-    "PATCH /api/admin/groups/:id": { action: "group.update", category: "group", targetType: "group", targetParam: "id", fields: ["name", "description", "permissions", "scope", "memberIds"] },
+    "POST /api/admin/groups": { action: "group.create", category: "group", targetType: "group", targetResponse: "id", labelBody: "name", fields: ["name", "description", "color", "permissions", "scope", "memberIds"] },
+    "PATCH /api/admin/groups/:id": { action: "group.update", category: "group", targetType: "group", targetParam: "id", fields: ["name", "description", "color", "permissions", "scope", "memberIds"] },
     "DELETE /api/admin/groups/:id": { action: "group.delete", category: "group", targetType: "group", targetParam: "id" },
 
     "POST /api/devices/:id/check-definitions": { action: "check.create", category: "check", targetType: "device", targetParam: "id", labelBody: "name", fields: ["name", "kind", "intervalMinutes", "enabled", "severity", "warn", "crit", "path", "service", "process", "host", "port"] },
@@ -319,6 +319,14 @@ const RULES: Record<string, AuditRule> = {
     "PUT /api/ticket-escalation/settings": { action: "ticket_escalation.update", category: "settings", targetType: "ticket_escalation", fields: ["enabled", "raisePriority", "requireReason", "notify", "levels"] },
     "PUT /api/ticket-escalation/customers/:clientId": { action: "ticket_escalation.customer_update", category: "settings", targetType: "customer", targetParam: "clientId", fields: ["levels"] },
     "DELETE /api/ticket-escalation/customers/:clientId": { action: "ticket_escalation.customer_reset", category: "settings", targetType: "customer", targetParam: "clientId" },
+    // Groups as assignment teams and ticket tags.
+    "PUT /api/tickets/:id/tags": ticket("ticket.tags", { fields: ["tags"] }),
+    "PUT /api/ticket-prefs": { action: "ticket_prefs.update", category: "ticket", fields: ["mineIncludesGroups"] },
+    "PUT /api/admin/ticket-group-settings": { action: "ticket_group_settings.update", category: "settings", targetType: "ticket_group_settings", fields: ["mode"] },
+    "POST /api/ticket-tags": { action: "ticket_tag.save", category: "settings", targetType: "ticket_tag", labelBody: "name", fields: ["name", "color"] },
+    "POST /api/ticket-tags/merge": { action: "ticket_tag.merge", category: "settings", targetType: "ticket_tag", labelBody: "to", fields: ["from", "to"] },
+    "POST /api/ticket-tags/rename": { action: "ticket_tag.rename", category: "settings", targetType: "ticket_tag", labelBody: "to", fields: ["tag", "to"] },
+    "POST /api/ticket-tags/delete": { action: "ticket_tag.delete", category: "settings", targetType: "ticket_tag", labelBody: "tag", fields: ["tag"] },
     "POST /api/ticket-views": { action: "ticket_view.create", category: "ticket", targetType: "ticket_view", targetResponse: "id", labelBody: "name", fields: ["name", "shared", "makeDefault"] },
     "PATCH /api/ticket-views/:id": { action: "ticket_view.update", category: "ticket", targetType: "ticket_view", targetParam: "id", fields: ["name", "shared", "makeDefault"] },
     "DELETE /api/ticket-views/:id": { action: "ticket_view.delete", category: "ticket", targetType: "ticket_view", targetParam: "id" },
