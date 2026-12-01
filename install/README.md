@@ -54,11 +54,31 @@ Everything lives in `/opt/adgrmm`:
 | `config/adgrmm.env` | the API's settings |
 | `secrets/` | the **data encryption key** and **job signing key**. Back these up somewhere else. |
 | `data/` | uploaded files, settings, and (Docker with a local database) the database files |
+| `data/agent-packages/` | the agent packages the server offers: stable, `candidate/` and `previous/` slots (see below). Kept across upgrades. |
 | `backups/` | database backups taken before each upgrade (the last five are kept) |
 | `releases/<version>` and `current` | the installed program files |
 
 Without the two keys, stored passwords and encrypted backups cannot be read and agents have to be reinstalled
 (see `docs/security-keys.md`).
+
+## Agent package slots
+
+The agent builds the server offers live in `data/agent-packages/`, outside the release folders, and the API can write to it (owned by the API's user; not world-writable):
+
+```
+data/agent-packages/windows/              stable     adgrmm-agent-windows.zip + version.json
+data/agent-packages/linux/                stable     adgrmm-agent-linux-x64.tar.gz + version.json
+data/agent-packages/candidate/<os>/       candidate  the same two files
+data/agent-packages/previous/<os>/        previous   the same two files
+```
+
+- **New install:** stable is seeded from the release bundle's `agent-packages/`.
+- **Upgrade:** for each OS the bundle's build is compared with the stable slot. A strictly newer bundle build becomes the new stable and the old stable is kept as previous. An equal or older build, or one whose `version.json` does not match its package, changes nothing, so candidate and previous survive. A missing or damaged stable slot is refilled from the bundle.
+- **First upgrade from an install that served packages straight from the release folder:** stable is seeded from the packages that release was serving (the fleet sees no change), and a candidate or previous build found in that old folder is carried over, once.
+- Every copy goes to a temporary file, is checked against the hash in `version.json`, and is then renamed into place, so a half-copied package is never offered. If an upgrade is rolled back, the slots go back to how they were before it.
+- To test a build: copy its `windows/` or `linux/` folder (package plus `version.json`) into `data/agent-packages/candidate/<os>/` (same owner as the rest of the folder). Pilot-ring devices are offered it; **Promote candidate to everyone** and **Withdraw candidate** in Administration > Agents then work, because the folder is writable.
+- `install.sh status` lists the three slots and their versions per OS. `uninstall` keeps the folder when you keep your data and removes it with everything else on purge.
+- The installer's tests: `bash install/test/agent-slots.test.sh` (no install needed).
 
 ## Things worth knowing
 
