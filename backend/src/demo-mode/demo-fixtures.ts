@@ -334,11 +334,12 @@ const agentSettings = () => ({
     installKeyExpiryMins: 10080, autoUpdate: true, updatesDisabledByServer: false,
     packages: [{ os: "windows", version: "1.3.46", sizeBytes: 48_300_000 }, { os: "linux", version: "1.3.46", sizeBytes: 31_900_000 }],
 });
-const agentNetwork = () => ({
-    mode: "off", allowlist: "", proxyMode: "legacy", trustedProxies: "", cloudflareHeader: false,
-    env: { ignored: false, proxyPinned: false }, effectiveProxy: { mode: "legacy", trusted: [], cloudflareHeader: false },
-    yourIp: "203.0.113.10", connection: { peer: "203.0.113.10", forwardedFor: null, cfConnectingIp: null },
-    counts: { refusedLast24h: 0, wouldRefuseLast24h: 0 }, refusals: [],
+const networkAccess = () => ({
+    mode: "off", scopes: { agents: true, web: true, portal: true, public: true, websockets: true }, entries: [], emergency: "", monitoring: "", emergencyList: "", monitoringList: "",
+    proxyMode: "legacy", trustedProxies: "", cloudflareHeader: false, scopeLabels: {},
+    env: { ignored: false, agentIgnored: false, proxyPinned: false }, effectiveProxy: { mode: "legacy", trusted: [], cloudflareHeader: false },
+    yourIp: "203.0.113.10", connection: { peer: "203.0.113.10", forwardedFor: null, cfConnectingIp: null }, hostAddresses: [], legacyStaffList: { entries: 0 },
+    stats: {}, topAddresses: [], droppedRefusals: 0, counts: { refusedLast24h: 0, wouldRefuseLast24h: 0 }, refusals: [],
 });
 const slot = (version: string, size: number, modifiedAt: string) => ({ state: "valid", problem: null, version, sha256: "0".repeat(64), sizeBytes: size, modifiedAt });
 const absentSlot = { state: "absent", problem: null, version: null, sha256: null, sizeBytes: null, modifiedAt: null };
@@ -444,7 +445,7 @@ export const ROUTES: Route[] = [
     { method: "GET", re: /^\/api\/admin\/sessions$/, reply: (c) => json(sessionsPage(c)) },
     // Agents & endpoints
     { method: "GET", re: /^\/api\/admin\/agent-settings$/, reply: () => json(agentSettings()) },
-    { method: "GET", re: /^\/api\/admin\/agent-network$/, reply: () => json(agentNetwork()) },
+    { method: "GET", re: /^\/api\/admin\/network-access$/, reply: () => json(networkAccess()) },
     { method: "GET", re: /^\/api\/admin\/agent-releases$/, reply: () => json(agentReleases()) },
     { method: "GET", re: /^\/api\/admin\/tray$/, reply: () => json(tray()) },
     // Demo data, client portal

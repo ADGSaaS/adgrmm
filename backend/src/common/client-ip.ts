@@ -49,7 +49,20 @@ export function isPrivateAddress(ip: string | null): boolean {
 }
 
 /** Compiles a list of addresses/ranges; anything unparsable is dropped (the settings screen validates before saving). */
+const compiledNetworks = new Map<string, BlockList>();
+
 export function compileNetworks(items: string[]): BlockList {
+    if (items.length === 0) return new BlockList();
+    const memo = items.join("\n");
+    const hit = compiledNetworks.get(memo);
+    if (hit) return hit;
+    const list = buildNetworks(items);
+    if (compiledNetworks.size >= 16) compiledNetworks.clear();
+    compiledNetworks.set(memo, list);
+    return list;
+}
+
+function buildNetworks(items: string[]): BlockList {
     const list = new BlockList();
     for (const raw of items) {
         const [addr, pfx, ...extra] = String(raw).replace(/#.*$/, "").trim().split("/");
@@ -105,6 +118,25 @@ export function resolveClientIp(req: ReqLike, cfg: ProxyConfig = currentProxyCon
     }
     const first = hops.length ? normalizeIp(hops[0]) : null;
     return first ?? peer;
+}
+
+/**
+ * What the resolver can say about one request, for the network access check.
+ *  - `viaProxy`: the TCP peer is a proxy this install trusts (modes private and list only).
+ *  - `internal`: such a trusted peer connected WITHOUT any forwarding header. Every real client request arrives through a proxy that writes
+ *    X-Forwarded-For (the edge router, Caddy, Nginx Proxy Manager, the web app's own rewrite), so a trusted peer with no chain is one of this
+ *    install's own components (the web app asking the API something server-side), not a person. In modes legacy and none nothing is "internal".
+ */
+export function describeRequest(req: ReqLike, cfg: ProxyConfig = currentProxyConfig): { address: string | null; peer: string | null; viaProxy: boolean; internal: boolean } {
+    const peer = peerAddress(req);
+    const address = resolveClientIp(req, cfg);
+    let viaProxy = false;
+    if ((cfg.mode === "private" || cfg.mode === "list") && peer) {
+        const extra = compileNetworks(cfg.trusted);
+        viaProxy = (cfg.mode === "private" && isPrivateAddress(peer)) || extra.check(peer, fam(peer));
+    }
+    const chained = !!headerText(req, "x-forwarded-for").trim() || (cfg.cloudflareHeader && !!headerText(req, "cf-connecting-ip").trim());
+    return { address, peer, viaProxy, internal: viaProxy && !chained };
 }
 
 // ---- The process-wide setting -------------------------------------------------------------------------------

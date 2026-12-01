@@ -7,7 +7,7 @@ import { staticFileHeaders } from "./common/upload-safety";
 
 import { CommonModule } from "./common/common.module";
 import { AuthModule } from "./auth/auth.module";
-import { AgentNetworkModule } from "./agent-network/agent-network.module";
+import { NetworkAccessModule } from "./network-access/network-access.module";
 import { WsModule } from "./ws/ws.module";
 import { AgentsModule } from "./agents/agents.module";
 import { JobsModule } from "./jobs/jobs.module";
@@ -108,7 +108,7 @@ import { ApiKeysModule } from "./api-keys/api-keys.module";
 
         BrandingModule,
         AuthModule,
-        AgentNetworkModule,
+        NetworkAccessModule,
         WsModule,
         AgentsModule,
         JobsModule,

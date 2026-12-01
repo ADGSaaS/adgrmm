@@ -3145,7 +3145,28 @@ model agent_network_policy {
   updated_by        String?  @db.Uuid
 }
 
-/// Recent agent requests refused (or, in log-only mode, that would have been) because of the address they came from.
+/// The product-wide network access list (Administration > Security > Network access). Replaces agent_network_policy, which is kept
+/// (unread) so an older release can still start; its row was copied here by 20261202_netaccess_policy.
+model network_access_policy {
+  organization_id   String   @id @db.Uuid
+  /// off | log | enforce
+  mode              String   @default("off")
+  /// {"agents":bool,"web":bool,"portal":bool,"public":bool,"websockets":bool}
+  scopes            Json
+  /// [{"cidr":"203.0.113.0/24","label":"","group":"","note":""}]
+  entries           Json
+  /// One address or range per line: always allowed for the Administration > Security area.
+  emergency_list    String   @default("")
+  /// One address or range per line: allowed to reach the health endpoints.
+  monitoring_list   String   @default("")
+  proxy_mode        String   @default("legacy")
+  trusted_proxies   String   @default("")
+  cloudflare_header Boolean  @default(false)
+  updated_at        DateTime @default(now()) @db.Timestamptz(6)
+  updated_by        String?  @db.Uuid
+}
+
+/// Recent requests refused (or, in log-only mode, that would have been) because of the address they came from.
 model agent_network_refusals {
   id              String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   organization_id String   @db.Uuid
@@ -3160,6 +3181,10 @@ model agent_network_refusals {
   reason          String
   enforced        Boolean  @default(false)
   count           Int      @default(1)
+  /// agents | web | portal | public | websockets
+  scope           String   @default("agents")
+  user_id         String?  @db.Uuid
+  user_email      String?
 
   @@index([organization_id, last_at(sort: Desc)], map: "agent_network_refusals_recent_idx")
 }
