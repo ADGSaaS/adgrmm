@@ -1006,12 +1006,12 @@ internal sealed class HomeForm : TrayForm
 
     private static (string Key, string Value, Color Color)[] StatusRows(TrayStatus s)
     {
-        var ago = s.LastCheckIn is null ? null : DateTimeOffset.Now - s.LastCheckIn;
+        var link = s.Connection(DateTimeOffset.Now);
         return new[]
         {
             ("Computer", s.DeviceName ?? "", Glass.Text),
             ("Belongs to", string.IsNullOrWhiteSpace(s.Customer) ? "" : s.Customer + (string.IsNullOrWhiteSpace(s.Site) ? "" : $", {s.Site}"), Glass.Text),
-            ("Connected to support", ago is null ? "Not yet" : ago.Value.TotalMinutes < 15 ? "Yes (checked in a moment ago)" : $"Last checked in {(int)ago.Value.TotalHours} hours ago", ago is null || ago.Value.TotalMinutes >= 15 ? Glass.Red : Glass.Green),
+            ("Connected to support", link.Text, link.Good ? Glass.Green : Glass.Red),
             ("Support software", s.AgentVersion is null ? "" : $"Version {s.AgentVersion}", Glass.Text),
             ("Problems found", s.OpenAlerts == 0 ? "None" : s.OpenAlerts == 1 ? "1 (support has been told)" : $"{s.OpenAlerts} (support has been told)", s.OpenAlerts == 0 ? Glass.Green : Glass.Amber),
         };

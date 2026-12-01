@@ -14,6 +14,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using AdgRmm.Agent.Services;
+using AdgRmm.Agent.Shared;
 
 namespace AdgRmm.Agent.Tray;
 
@@ -195,9 +196,11 @@ internal sealed class TrayBridgeService : BackgroundService
     private readonly TrayPipeServer _pipe;
     private readonly Dictionary<int, int> _launched = new();   // session id -> process id
 
-    public TrayBridgeService(ConfigService cfg, PinnedHttpClientFactory http, ILogger<TrayBridgeService> log)
+    private readonly AgentRecon.LinkState _link;
+
+    public TrayBridgeService(ConfigService cfg, PinnedHttpClientFactory http, AgentRecon.LinkState link, ILogger<TrayBridgeService> log)
     {
-        _cfg = cfg; _log = log;
+        _cfg = cfg; _log = log; _link = link;
         _forward = new TrayForwarder(() => (_cfg.Current.ApiBaseUrl, _cfg.Current.AgentKey), () => http.Create());
         // a different pipe name is for tests only, and is read from the environment of the service
         var custom = Environment.GetEnvironmentVariable("ADG_TRAY_PIPE");
@@ -207,16 +210,59 @@ internal sealed class TrayBridgeService : BackgroundService
     private DateTime _lastRestart = DateTime.MinValue;
 
     /// <summary>What a person at the device may ask: the four things for the server, and a restart of this agent. Nothing here can stop it.</summary>
-    private Task<TrayProtocol.Response> HandleAsync(TrayProtocol.Request r, CancellationToken ct)
+    private async Task<TrayProtocol.Response> HandleAsync(TrayProtocol.Request r, CancellationToken ct)
     {
-        if (r.Op != TrayProtocol.OpRestart) return _forward.ForwardAsync(r, ct);
+        if (r.Op == TrayProtocol.OpStatus) return AddLink(await _forward.ForwardAsync(r, ct).ConfigureAwait(false));
+        if (r.Op != TrayProtocol.OpRestart) return await _forward.ForwardAsync(r, ct).ConfigureAwait(false);
+        return await RestartAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What this agent itself knows about its link to support, added to the status the server gave (or to an empty answer when the server could
+    /// not be reached): when it last got through, as an age on the agent's monotonic clock (so a wrong date on this computer cannot change it),
+    /// the last problem, and when it tries again. The tray shows this, not only what the server remembers.
+    /// </summary>
+    private TrayProtocol.Response AddLink(TrayProtocol.Response r)
+    {
+        try
+        {
+            var snap = _link.Snapshot(DateTimeOffset.UtcNow);
+            var now = DateTimeOffset.UtcNow;
+            var link = new System.Text.Json.Nodes.JsonObject
+            {
+                ["failures"] = snap.ConsecutiveFailures,
+                ["lastOkAgoSec"] = snap.LastOkAt is { } ok ? (long)(now - ok).TotalSeconds : null,
+                ["lastErrorAgoSec"] = snap.LastErrorAt is { } er ? (long)(now - er).TotalSeconds : null,
+                ["lastError"] = snap.LastError,
+                ["lastErrorKind"] = snap.LastErrorKind == LinkErrorKind.None ? null : snap.LastErrorKind.ToString().ToLowerInvariant(),
+                ["nextRetryInSec"] = snap.NextRetryInSec,
+            };
+            var node = r.Body is { ValueKind: JsonValueKind.Object } b ? System.Text.Json.Nodes.JsonNode.Parse(b.GetRawText()) as System.Text.Json.Nodes.JsonObject : null;
+            node ??= new System.Text.Json.Nodes.JsonObject();
+            node["agentLink"] = link;
+            var body = JsonDocument.Parse(node.ToJsonString()).RootElement.Clone();
+            return r with { Body = body };
+        }
+        catch (Exception e)
+        {
+            _log.LogDebug(e, "Could not add the agent's own link state to the tray status.");
+            return r;
+        }
+    }
+
+    private Task<TrayProtocol.Response> RestartAsync()
+    {
         if (DateTime.UtcNow - _lastRestart < TimeSpan.FromSeconds(60))
             return Task.FromResult(new TrayProtocol.Response(false, 429, null, "The agent was just restarted. Please wait a minute."));
         _lastRestart = DateTime.UtcNow;
         try
         {
-            // A separate process does the stop and start, because this one is what is being stopped. It keeps running when the service ends.
-            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c ping -n 4 127.0.0.1 >nul & net stop AdgRmmAgent & net start AdgRmmAgent") { UseShellExecute = false, CreateNoWindow = true };
+            // A separate process does the stop and start, because this one is what is being stopped. It keeps running when the service ends,
+            // waits for the stop, ends this process if it will not stop, and starts the service again (see ServiceRestarter).
+            var exe = Environment.ProcessPath ?? throw new InvalidOperationException("The agent's own path is not known.");
+            var psi = new System.Diagnostics.ProcessStartInfo(exe) { UseShellExecute = false, CreateNoWindow = true };
+            psi.ArgumentList.Add("--restart-service");
+            psi.ArgumentList.Add(Environment.ProcessId.ToString());
             using var _ = System.Diagnostics.Process.Start(psi);
             _log.LogInformation("The agent was asked to restart from the tray.");
             return Task.FromResult(new TrayProtocol.Response(true, 200, null, null));

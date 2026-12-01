@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using AdgRmm.Agent.Services;
+using AdgRmm.Agent.Shared;
 using Serilog;
 using Serilog.Events;
 
@@ -15,6 +16,16 @@ if (args.Any(a => string.Equals(a, "--version", StringComparison.OrdinalIgnoreCa
 {
     Console.WriteLine(UpdateService.CurrentVersion);
     return;
+}
+
+// The tray's "Restart Agent": the service starts this process, which stops the service (ending it if it is stuck) and starts it again.
+{
+    var at = Array.FindIndex(args, a => string.Equals(a, "--restart-service", StringComparison.OrdinalIgnoreCase));
+    if (at >= 0)
+    {
+        Environment.ExitCode = ServiceRestarter.Run(at + 1 < args.Length && int.TryParse(args[at + 1], out var pid) ? pid : -1);
+        return;
+    }
 }
 
 // The H.264 start-up check of the remote console runs here, in its own short-lived process (see H264SelfTest).
@@ -109,6 +120,8 @@ builder.Services.Configure<HostOptions>(o =>
 builder.Services.AddSingleton<ConfigService>();
 builder.Services.AddSingleton<CryptoService>();
 builder.Services.AddSingleton<PinnedHttpClientFactory>();
+// What the agent knows about its own link to the server: read by the heartbeat and the tray bridge.
+builder.Services.AddSingleton<AgentRecon.LinkState>(_ => new AgentRecon.LinkState());
 builder.Services.AddSingleton<SystemInfoCollector>();
 builder.Services.AddSingleton<ScriptExecutor>();
 

@@ -59,6 +59,7 @@ public sealed class RemoteShellWorker : BackgroundService
             }
 
             using var ws = new ClientWebSocket();
+            AdgRmm.Agent.Shared.AgentRecon.KeepAlive(ws.Options);
 
             _linkedCts?.Dispose();
             _linkedCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);

@@ -49,6 +49,7 @@ public sealed class TaskWorker : BackgroundService
             }
 
             using var ws = new ClientWebSocket();
+            AdgRmm.Agent.Shared.AgentRecon.KeepAlive(ws.Options);
 
             try
             {

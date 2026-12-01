@@ -1,5 +1,5 @@
 // backend/src/agents/agents.service.ts
-import { cleanAgentHealth } from "./agent-health";
+import { cleanAgentHealth, cleanJsonValue } from "./agent-health";
 import { cleanRegId, cleanUninstallInfo } from "../software-library/registry-uninstall.core";
 import { Injectable } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
@@ -86,6 +86,14 @@ export class AgentsService {
      */
     async updateFacts(agentId: string, facts: UpdateAgentFacts): Promise<void> {
         const now = new Date();
+        facts = { ...facts };
+        // Text the database cannot hold (NUL, lone surrogates) must never make a heartbeat fail: the device would look offline for good.
+        if (facts.hostname !== undefined) facts.hostname = dbText(facts.hostname, 100) ?? undefined;
+        if (facts.version !== undefined) facts.version = dbText(facts.version, 50) ?? undefined;
+        if (facts.primaryIp !== undefined) facts.primaryIp = dbText(facts.primaryIp, 100) ?? "";
+        if (facts.user !== undefined) facts.user = dbText(facts.user, 200) ?? "";
+        if (facts.loggedInUser !== undefined) facts.loggedInUser = dbText(facts.loggedInUser, 200) ?? "";
+        if (facts.facts && typeof facts.facts === "object") facts.facts = cleanJsonValue(facts.facts) as Record<string, any>;
         // What the device looked like before this report, to note what changed for the change log.
         const previous = facts.facts && typeof facts.facts === "object"
             ? await this.prisma.agents.findUnique({ where: { id: agentId }, select: { device_id: true, facts: true } }).catch(() => null)
@@ -128,30 +136,47 @@ export class AgentsService {
             patch.device = facts.facts && typeof facts.facts === "object" ? facts.facts : null;
         }
 
-        const writes: Prisma.PrismaPromise<unknown>[] = [
+        // The check-in itself is written first and on its own: a report whose facts the database refuses must still count as the device
+        // being heard from. (Before, one transaction held both, so one bad value in the facts rolled back the check-in too, on every ping,
+        // and the device read as offline for as long as the value stayed the same.)
+        await this.prisma.$transaction([
             this.prisma.agents.updateMany({ where: { id: agentId }, data }),
             // keep agent_uuid stable + non-empty (your column is NOT NULL + UNIQUE)
             this.prisma.agents.updateMany({
                 where: { id: agentId, agent_uuid: "" },
                 data: { agent_uuid: agentId },
             }),
-        ];
+        ]);
 
         if (Object.keys(patch).length > 0) {
-            // Prisma can only replace a Json column; a top-level jsonb merge must be atomic so concurrent pings keep each other's keys.
-            writes.push(this.prisma.$executeRaw`
-                UPDATE public.agents
-                   SET facts = COALESCE(facts, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
-                 WHERE id = ${agentId}::uuid
-            `);
+            try {
+                // Prisma can only replace a Json column; a top-level jsonb merge must be atomic so concurrent pings keep each other's keys.
+                await this.prisma.$executeRaw`
+                    UPDATE public.agents
+                       SET facts = COALESCE(facts, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb
+                     WHERE id = ${agentId}::uuid
+                `;
+            } catch (e) {
+                // The check-in is recorded; say that the facts were not, once in a while per agent.
+                this.warnFactsFailed(agentId, e);
+                return;
+            }
         }
-
-        await this.prisma.$transaction(writes);
 
         if (previous && facts.facts && typeof facts.facts === "object") {
             const before = (previous.facts as Record<string, any> | null)?.device;
             await this.recordChanges(previous.device_id, diffDevice(before, facts.facts));
         }
+    }
+
+    private readonly factsWarned = new Map<string, number>();
+    private warnFactsFailed(agentId: string, e: unknown): void {
+        const last = this.factsWarned.get(agentId) ?? 0;
+        if (Date.now() - last < 10 * 60_000) return;
+        this.factsWarned.set(agentId, Date.now());
+        if (this.factsWarned.size > 5000) this.factsWarned.clear();
+        // eslint-disable-next-line no-console
+        console.warn(`agent ${agentId}: the heartbeat was recorded but its facts were not stored: ${(e as Error)?.message ?? e}`);
     }
 
     /** Writes what changed on a device to the change log. A failure here never stops the report being accepted. */

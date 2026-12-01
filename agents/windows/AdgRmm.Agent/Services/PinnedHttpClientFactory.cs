@@ -21,6 +21,20 @@ public sealed class PinnedHttpClientFactory
         _log = log;
     }
 
+    /// <summary>
+    /// Throws away every pooled connection and starts over with a new handler, so nothing from before a network loss is reused: a dead socket,
+    /// a resolved name that is no longer right, a failed handshake's state. Calls already in flight finish on the old handler, which is
+    /// disposed a little later.
+    /// </summary>
+    public void Reset(string why)
+    {
+        SocketsHttpHandler? old;
+        lock (_handlerLock) { old = _handler; _handler = null; }
+        if (old is null) return;
+        _log.LogInformation("HTTP_RESET: dropping all pooled connections ({Why}).", why);
+        _ = Task.Delay(TimeSpan.FromMinutes(2)).ContinueWith(_ => { try { old.Dispose(); } catch { /* already gone */ } });
+    }
+
     public HttpClient Create()
     {
         lock (_handlerLock)
