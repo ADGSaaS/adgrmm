@@ -139,7 +139,7 @@ function startFakeBookstack(options = {}) {
         };
         if (state.delayMs) setTimeout(reply, state.delayMs); else reply();
     });
-    return new Promise((resolve) => srv.listen(0, "127.0.0.1", () => {
+    return new Promise((resolve) => srv.listen(options.port ?? 0, "127.0.0.1", () => {
         state.base = `http://127.0.0.1:${srv.address().port}`;
         state.data = dataset(state.base);
         resolve({ base: state.base, state, token, close: () => new Promise((r) => srv.close(() => r())), srv });

@@ -9,6 +9,7 @@ Each area has its own note with what changed, how to test it step by step, and w
 | Unified, editable email templates and ticket email switches | [templates.md](templates.md) |
 | Script output window, test runs on test devices, public API with per-user keys | [scriptsapi.md](scriptsapi.md), [../API.md](../API.md) |
 | Assets with customer and site, agent-less asset types, performance history in reports | [assets.md](assets.md) |
+| Knowledge base: Markdown tables and safe HTML, editor with preview and paste conversion, table of contents, BookStack import | [kbdocs.md](kbdocs.md) |
 | Agent: uninstall using the registry's own strings, lock-screen offline investigation | [agentfix.md](agentfix.md) |
 | Agent network allow-list, selectable baseline profiles, zero-trust research | [security.md](security.md), [../security-baselines.md](../security-baselines.md), [../ztna-and-global-secure-access.md](../ztna-and-global-secure-access.md) |
 
