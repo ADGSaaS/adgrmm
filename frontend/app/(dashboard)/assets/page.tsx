@@ -170,7 +170,7 @@ function AssetsBody() {
                 <PageHeader title="Assets" description="The things your customers own." />
                 <EmptyState>
                     <div className="font-medium text-foreground">Assets are managed in {owner.externalName}</div>
-                    <div>The built-in asset manager is switched off.{owner.externalUrl ? <> <a className="text-primary hover:underline" href={owner.externalUrl} target="_blank" rel="noreferrer noopener">Open {owner.externalName}</a>.</> : null}{owner.canSwitch ? <> You can switch back under <Link className="text-primary hover:underline" href="/administration?tab=integrations">Administration &gt; Integrations</Link>.</> : null}</div>
+                    <div>The built-in asset manager is switched off.{owner.externalUrl ? <> <a className="text-primary hover:underline" href={owner.externalUrl} target="_blank" rel="noreferrer noopener">Open {owner.externalName}</a>.</> : null}{owner.canSwitch ? <> You can switch back under <Link className="text-primary hover:underline" href="/administration?tab=integrations&section=assets">Administration &gt; Integrations</Link>.</> : null}</div>
                 </EmptyState>
             </PageShell>
         );
