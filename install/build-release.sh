@@ -16,6 +16,7 @@
 #   runtime/bin/node  a pinned Node.js, so the install needs nothing from the system
 #   agent-packages/ the Windows and Linux agents, if --agents is given (windows/, linux/, each with version.json)
 #   tools/ docker/  the installer's helpers
+#   updater/        the root helper for upgrades started from the console (install/updater/)
 #
 # Output (in --out): adgrmm-linux-x64.tar.gz, SHA256SUMS, version.txt, install.sh
 set -Eeuo pipefail
@@ -126,6 +127,9 @@ say "Installer files"
 cp -a "$HERE/tools/." "$STAGE/tools/"
 cp -a "$HERE/docker/." "$STAGE/docker/"
 cp "$HERE/install.sh" "$STAGE/install.sh"
+# The upgrade helper the console's "Upgrade now" button uses (install.sh installs it from here).
+mkdir -p "$STAGE/updater"
+cp "$HERE/updater/"{adgrmm-updater.sh,install-updater.sh,adgrmm-updater.service.in,adgrmm-updater.path.in} "$STAGE/updater/"
 if [ -n "$AGENTS" ]; then
     for os in windows linux; do
         [ -d "$AGENTS/$os" ] || { echo "WARNING: no $os agent package in $AGENTS" >&2; continue; }

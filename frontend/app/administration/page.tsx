@@ -31,6 +31,7 @@ import {
     ServerCog,
     FileText,
     Rocket,
+    ArrowUpCircle,
     Mail,
     Database,
     Cloud,
@@ -68,6 +69,7 @@ import {
     Tag,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { UpdateDot } from "@/components/update-banner";
 
 // API
 import {
@@ -126,6 +128,7 @@ const SecretsTab = dynamic(() => import("./tabs/SecretsTab"));
 const SessionsTab = dynamic(() => import("./tabs/SessionsTab"));
 const RolesMatrixTab = dynamic(() => import("./tabs/RolesMatrixTab"));
 const MigrationsTab = dynamic(() => import("./tabs/MigrationsTab"));
+const UpdatesTab = dynamic(() => import("./tabs/UpdatesTab"));
 const SupportTab = dynamic(() => import("./tabs/SupportTab"));
 const ReportsTab = dynamic(() => import("./tabs/ReportsTab"));
 const DemoDataTab = dynamic(() => import("./tabs/DemoDataTab"));
@@ -236,6 +239,7 @@ const ADMIN_TAB_PERMS: Record<string, string | string[]> = {
     backups: "backups.read",
     agents: "settings.read",
     migrations: "settings.environment.read",
+    updates: "settings.environment.read",
 
     // Advanced
     audit: "audit.read",
@@ -298,6 +302,7 @@ const VISIBLE_ADMIN_TABS: ReadonlySet<string> = new Set([
     "client_access",
     "client_portal",
     "system",
+    "updates",
     "migrations",
     "secrets",
     "flags",
@@ -377,6 +382,7 @@ export default function AdministrationPage() {
                 title: "Infrastructure",
                 items: [
                     { v: "system", label: "System", Icon: ServerCog },
+                    { v: "updates", label: "Updates", Icon: ArrowUpCircle },
                     { v: "database", label: "Database", Icon: Database },
                     { v: "storage", label: "Storage (S3)", Icon: Cloud },
                     { v: "backups", label: "Backups", Icon: ArchiveRestore },
@@ -663,6 +669,7 @@ export default function AdministrationPage() {
                         >
                             <Icon className="mr-2 h-4 w-4" />
                             {label}
+                            {v === "updates" ? <UpdateDot className="ml-2" /> : null}
                         </TabsTrigger>
                     );
                 })}
@@ -847,6 +854,11 @@ export default function AdministrationPage() {
                                 {tab === "system" && (
                                     <PermGate require={ADMIN_TAB_PERMS.system} title="No permission" message="You don’t have permission to view System settings.">
                                         <SystemTab push={push} />
+                                    </PermGate>
+                                )}
+                                {tab === "updates" && (
+                                    <PermGate require={ADMIN_TAB_PERMS.updates} title="No permission" message="You don’t have permission to view Updates.">
+                                        <UpdatesTab push={push} />
                                     </PermGate>
                                 )}
                                 {tab === "surveys" && (

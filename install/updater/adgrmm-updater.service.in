@@ -1,0 +1,15 @@
+[Unit]
+Description=ADG RMM upgrade helper (@PROJECT@)
+Documentation=https://github.com/adgsaas/adgrmm/blob/main/docs/changes/updater.md
+# Started by adgrmm-updater@SUFFIX@.path when the console leaves a request. It validates the request, then runs "install.sh upgrade".
+ConditionPathExists=@ADG_HOME@/updater/adgrmm-updater.sh
+
+[Service]
+Type=oneshot
+User=root
+Environment=ADG_HOME=@ADG_HOME@
+ExecStart=@ADG_HOME@/updater/adgrmm-updater.sh
+# An upgrade downloads a few hundred MB and rebuilds images; the helper's own limit is one hour.
+TimeoutStartSec=4200
+StandardOutput=journal
+StandardError=journal

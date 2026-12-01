@@ -11,6 +11,7 @@
 #   install.sh upgrade        move to the latest release (or --version X.Y.Z), with a database backup and rollback
 #   install.sh status         what is running and whether it is healthy;  status --logs  also writes a support bundle
 #   install.sh reconfigure    change the web address or the portal address after installing
+#   install.sh updater        install the helper that lets the console's "Upgrade now" button run upgrades (needs systemd)
 #   install.sh uninstall      stop and remove ADG RMM; you choose whether to keep your data
 #   install.sh help
 #
@@ -586,6 +587,10 @@ write_backend_env() {
         echo "IMAP_POLL_ENABLED=false"
         echo "TURN_PROVIDER=none"
         echo "AUDIT_RETENTION_DAYS=365"
+        # Where the console finds the upgrade helper, and the release source it checks for new versions (see install/updater/).
+        echo "ADG_HOME=$ADG_HOME"; echo "ADG_UPDATER_DIR=$([ "$mode" = docker ] && echo /data/updater || echo "$ADG_HOME/data/updater")"
+        [ -z "$ADG_RELEASE_BASE" ] || echo "ADG_RELEASE_BASE=$ADG_RELEASE_BASE"
+        [ -z "$ADG_REPO_GIVEN" ] || echo "ADG_REPO=$ADG_REPO_GIVEN"
         echo "CHECK_RUNS_RETENTION_DAYS=14"
         # Seat limits written by the hosting control plane (hosted plans only). In docker mode the config folder is mounted
         # at /config and the backend's default path applies; a missing file means no limits.
@@ -792,6 +797,7 @@ $depends
       - $ADG_HOME/secrets:/secrets
       - $ADG_HOME/data/agent-packages:/opt/adgrmm/agent-packages
       - $ADG_HOME/config:/config:ro
+      - $ADG_HOME/data/updater:/data/updater
   adg-frontend:
     image: adgrmm-frontend:\${ADG_VERSION}
     restart: unless-stopped
@@ -1179,6 +1185,7 @@ cmd_install() {
     wait_healthy || die "The API did not start. See: $([ "$MODE" = docker ] && echo "docker compose -f $ADG_HOME/docker-compose.yml logs adg-backend" || echo "journalctl -u adgrmm-backend -n 100")"
     wait_web || warn "The web app is slow to start; setup continues."
     open_firewall
+    install_updater "$RELEASE_DIR"
 
     first_run_setup
     conf_set VERSION "$RELEASE_VERSION"; conf_set INSTALLED 1
@@ -1242,6 +1249,7 @@ cmd_upgrade() {
     if [ -d "$PKG_DIR_NOW" ]; then pkg_snapshot "$PKG_DIR_NOW" && PKG_SNAPSHOT=1; fi
     seed_agent_packages "$new_dir/agent-packages" "$PKG_DIR_NOW" "$old_dir/agent-packages" "$([ "$MODE" = native ] && echo adgrmm:adgrmm || echo 1000:1000)" || warn "The agent packages could not be updated."
     pkg_point_env
+    install_updater "$new_dir"
     if [ "$RECONFIGURE" = 1 ]; then
         write_backend_env "$MODE"
         if [ "$TLS" != 2 ]; then
@@ -1305,11 +1313,42 @@ backup_database() {
     [ -s "$out" ] && chmod 600 "$out"
 }
 
+# The upgrade helper behind the console's "Upgrade now" button (install/updater/ in the release). Never stops an install or an upgrade.
+install_updater() {
+    local dir="${1:-$ADG_HOME/current}" out
+    # The kept copy of this script is the one the helper runs; it is replaced in one step (a running script keeps its old file).
+    if [ -s "$dir/install.sh" ] && ! cmp -s "$dir/install.sh" "$ADG_HOME/install.sh"; then
+        cp "$dir/install.sh" "$ADG_HOME/.install.sh.new" && chmod 700 "$ADG_HOME/.install.sh.new" && mv -f "$ADG_HOME/.install.sh.new" "$ADG_HOME/install.sh" || true
+    fi
+    [ -f "$dir/updater/install-updater.sh" ] || return 0
+    if out="$(bash "$dir/updater/install-updater.sh" --home "$ADG_HOME" --mode "$MODE" --project "$ADG_PROJECT_NAME" 2>&1)"; then
+        printf '%s\n' "$out" >>"$LOG"; ok "Console upgrades are set up"
+    else
+        printf '%s\n' "$out" >>"$LOG"; warn "The upgrade helper could not be set up; upgrade from the command line (see $LOG)."
+    fi
+    return 0
+}
+
 prune_releases() {
     local keep=2 d
     # Keep the current and previous release; older ones and old database backups are removed.
     ls -1dt "$ADG_HOME"/releases/*/ 2>/dev/null | tail -n +$((keep + 1)) | while IFS= read -r d; do rm -rf "$d"; done
     ls -1t "$ADG_HOME"/backups/*.dump 2>/dev/null | tail -n +6 | while IFS= read -r d; do rm -f "$d"; done
+}
+
+# Gives an existing install the upgrade helper without upgrading it (the first time, before the console can do it).
+cmd_updater() {
+    preflight; load_state
+    [ "$(conf_get INSTALLED)" = 1 ] || die "ADG RMM is not installed here."
+    local dir; dir="$(readlink -f "$ADG_HOME/current")"
+    [ -f "$dir/updater/install-updater.sh" ] || die "This version has no upgrade helper. Upgrade first: sudo bash $ADG_HOME/install.sh upgrade"
+    title "Setting up console upgrades"
+    bash "$dir/updater/install-updater.sh" --home "$ADG_HOME" --mode "$MODE" --project "$ADG_PROJECT_NAME" || die "The upgrade helper could not be set up."
+    install_updater "$dir" >/dev/null
+    # The API learns about the helper when it starts: a new mount in Docker, a new setting for the service.
+    if [ "$MODE" = docker ]; then write_compose "$CURRENT_VERSION"; dc up -d >>"$LOG" 2>&1 || true; else systemctl restart adgrmm-backend >>"$LOG" 2>&1 || true; fi
+    wait_healthy || warn "The API is slow to start; check: sudo bash $ADG_HOME/install.sh status"
+    ok "Done. Administration > Updates can now upgrade this server."
 }
 
 cmd_reconfigure() {
@@ -1359,6 +1398,7 @@ cmd_status() {
     if curl -fsS --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null || curl -fsSk --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null; then ok "$PUBLIC_URL is reachable from this server"; else warn "$PUBLIC_URL is not reachable from this server (DNS, firewall, certificate or proxy)"; fi
     [ -s "$ADG_HOME/secrets/data-encryption.key" ] && ok "Data encryption key present" || warn "Data encryption key is missing"
     say "Agent packages ($(pkg_dir)):"; pkg_report
+    if [ -f "$ADG_HOME/data/updater/helper.json" ]; then ok "Upgrade helper installed (the console can upgrade this server)"; else info "Upgrade helper not installed; to let the console upgrade this server run: sudo bash $ADG_HOME/current/install.sh updater"; fi
     printf '  Disk free on %s: %s\n' "$ADG_HOME" "$(df -h "$ADG_HOME" | awk 'NR==2 {print $4}')"
     [ "$WITH_LOGS" = 1 ] && support_bundle
     return "$bad"
@@ -1411,6 +1451,8 @@ cmd_uninstall() {
             local a; IFS= read -r a <"$TTY"; [ "$a" = delete ] || { say "Cancelled."; return 0; }
         fi
     fi
+    local upd; upd="$(readlink -f "$ADG_HOME/current" 2>/dev/null || true)"
+    [ -f "$upd/updater/install-updater.sh" ] && bash "$upd/updater/install-updater.sh" --home "$ADG_HOME" --project "$ADG_PROJECT_NAME" --remove >>"$LOG" 2>&1 || true
     if [ "$MODE" = docker ]; then
         dc down >>"$LOG" 2>&1 || true
         # Only this install's version, and Docker refuses to remove an image another install still uses.
@@ -1434,7 +1476,7 @@ cmd_uninstall() {
     fi
 }
 
-usage() { sed -n '2,21p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
 main() {
     trap 'on_error $LINENO' ERR
@@ -1444,7 +1486,7 @@ main() {
     local cmd=install
     while [ $# -gt 0 ]; do
         case "$1" in
-            install|upgrade|status|uninstall|reconfigure) cmd="$1" ;;
+            install|upgrade|status|uninstall|reconfigure|updater) cmd="$1" ;;
             help|-h|--help) usage; exit 0 ;;
             --mode) WANT_MODE="${2:-}"; shift ;;
             --answers) ANSWERS_FILE="${2:-}"; shift ;;
@@ -1469,6 +1511,7 @@ main() {
         status) if cmd_status; then exit 0; else exit 1; fi ;;
         uninstall) cmd_uninstall ;;
         reconfigure) cmd_reconfigure ;;
+        updater) cmd_updater ;;
     esac
 }
 
