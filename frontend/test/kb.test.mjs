@@ -9,6 +9,7 @@ import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import rehypeSanitize from "rehype-sanitize";
 import { KB_SCHEMA, rehypeHeadingIds, remarkTameHtml, safeUrl } from "../lib/kb/markdown-pipeline.ts";
+import * as ops from "../lib/kb/editor-ops.ts";
 import { activeHeadingId, makeSlugger, parseMaxLevel, shouldShowToc, slugify, tocItems } from "../lib/kb/toc.ts";
 
 let passed = 0, failed = 0;
@@ -178,6 +179,55 @@ check("the level cap setting is validated", () => {
     assert.equal(parseMaxLevel("9"), 4);
     assert.equal(parseMaxLevel("x"), 4);
     assert.equal(parseMaxLevel(null), 4);
+});
+
+// ---------------------------------------------------------------- Editor toolbar
+check("toolbar: bold and italic wrap, unwrap, keep edge spaces outside, and use a placeholder", () => {
+    assert.deepEqual(ops.wrap("a word b", 2, 6, "**"), { text: "a **word** b", start: 4, end: 8 });
+    assert.deepEqual(ops.wrap("a **word** b", 2, 10, "**"), { text: "a word b", start: 2, end: 6 });
+    assert.equal(ops.wrap("x  y ", 1, 4, "*").text, "x  *y* ");
+    assert.deepEqual(ops.wrap("", 0, 0, "**", "**", "bold text"), { text: "**bold text**", start: 2, end: 11 });
+});
+check("toolbar: headings set, change and clear the level of the selected lines", () => {
+    assert.equal(ops.heading("title", 0, 0, 2).text, "## title");
+    assert.equal(ops.heading("## title", 3, 3, 3).text, "### title");
+    assert.equal(ops.heading("## title", 3, 3, 2).text, "title");
+    assert.equal(ops.heading("### title", 0, 0, 0).text, "title");
+    assert.equal(ops.heading("a\nb\nc", 0, 3, 1).text, "# a\n# b\nc");
+});
+check("toolbar: lists and quotes prefix every selected line, number them, and toggle off", () => {
+    assert.equal(ops.prefixLines("a\nb", 0, 3, "bullet").text, "- a\n- b");
+    assert.equal(ops.prefixLines("- a\n- b", 0, 7, "bullet").text, "a\nb");
+    assert.equal(ops.prefixLines("a\nb\nc", 0, 5, "number").text, "1. a\n2. b\n3. c");
+    assert.equal(ops.prefixLines("- a", 0, 3, "number").text, "1. a");
+    assert.equal(ops.prefixLines("a", 0, 1, "task").text, "- [ ] a");
+    assert.equal(ops.prefixLines("- [ ] a", 0, 7, "task").text, "a");
+    assert.equal(ops.prefixLines("a\n\nb", 0, 4, "quote").text, "> a\n\n> b");
+});
+check("toolbar: code is inline for one line and a fenced block for several, with a longer fence when needed", () => {
+    assert.equal(ops.code("run ls now", 4, 6).text, "run `ls` now");
+    assert.equal(ops.code("a\nb", 0, 3).text, "```\na\nb\n```\n");
+    assert.equal(ops.code("a ``` b\nc", 0, 9).text, "````\na ``` b\nc\n````\n");
+});
+check("toolbar: link and image keep the selection as the text and select the address", () => {
+    const l = ops.link("see docs here", 4, 8);
+    assert.equal(l.text, "see [docs](https://) here");
+    assert.equal(l.text.slice(l.start, l.end), "https://");
+    const i = ops.image("", 0, 0);
+    assert.equal(i.text, "![description](https://)");
+});
+check("toolbar: a table is a header, a separator and the chosen number of rows, and goes on lines of its own", () => {
+    const t = ops.tableMarkdown(2, 3);
+    assert.equal(t, "| Heading 1 | Heading 2 | Heading 3 |\n| --- | --- | --- |\n|     |     |     |\n|     |     |     |");
+    assert.equal(ops.tableMarkdown(0, 0).split("\n").length, 3);
+    assert.equal(ops.tableMarkdown(999, 99).split("\n").length, 52);
+    assert.equal(ops.insertBlock("before\nafter", 7, 7, "---").text, "before\n\n---\n\nafter");
+    assert.equal(ops.insertBlock("", 0, 0, "x").text, "x\n");
+});
+check("a paste inside a fenced code block is known, so it is left as typed", () => {
+    assert.equal(ops.insideFence("text\n```\ncode\n", 14), true);
+    assert.equal(ops.insideFence("text\n```\ncode\n```\nmore", 20), false);
+    assert.equal(ops.insideFence("no fence", 3), false);
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
