@@ -6,7 +6,8 @@
 // window's own X. Monospace, line numbers, wrap toggle, search with next/previous, copy, download, stdout/stderr filter, ANSI colours, and live
 // refresh while the run is going. The output is untrusted: it is only ever rendered as text nodes (see lib/ansi.ts), never as HTML.
 import * as React from "react";
-import { ChevronDown, ChevronUp, Copy, Download, Loader2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, ChevronDown, ChevronUp, Copy, Download, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { parseAnsi, stripAnsi, type AnsiStyle } from "@/lib/ansi";
 import { loadOutput, type OutputData, type OutputSource } from "@/lib/script-output";
@@ -90,7 +91,7 @@ const LineView = React.memo(function LineView({ line, matches, current, wrap }: 
     }
     return (
         <div className={`flex ${line.stream === "err" ? "bg-red-500/10" : ""}`} style={{ contentVisibility: "auto", containIntrinsicSize: "auto 1.25rem" }} data-stream={line.stream}>
-            <span aria-hidden="true" className="w-14 shrink-0 select-none pr-3 text-right text-muted-foreground/70">{line.n}</span>
+            <span aria-hidden="true" className="w-10 shrink-0 select-none pr-2 text-right text-muted-foreground/70 sm:w-14 sm:pr-3">{line.n}</span>
             <span aria-hidden="true" className={`w-3 shrink-0 select-none ${line.stream === "err" ? "text-red-500" : "text-transparent"}`}>{line.stream === "err" ? "!" : "."}</span>
             <span className={`min-w-0 flex-1 ${wrap ? "whitespace-pre-wrap break-words" : "whitespace-pre"}`}>{pieces.length ? pieces : " "}</span>
         </div>
@@ -98,6 +99,7 @@ const LineView = React.memo(function LineView({ line, matches, current, wrap }: 
 });
 
 export default function OutputViewer({ source }: { source: OutputSource }) {
+    const router = useRouter();
     const [data, setData] = React.useState<OutputData | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [wrap, setWrap] = React.useState(false);
@@ -129,6 +131,16 @@ export default function OutputViewer({ source }: { source: OutputSource }) {
         void tick();
         return () => { alive = false; if (timer) clearTimeout(timer); };
     }, [source]);
+
+    // On a phone the software keyboard covers part of the screen (when the search box is used): the viewer follows the part that is visible.
+    React.useEffect(() => {
+        const vv = window.visualViewport;
+        if (!vv) return;
+        const set = () => document.documentElement.style.setProperty("--vvh", `${Math.round(vv.height)}px`);
+        set();
+        vv.addEventListener("resize", set);
+        return () => { vv.removeEventListener("resize", set); document.documentElement.style.removeProperty("--vvh"); };
+    }, []);
 
     React.useEffect(() => { document.title = data ? `${data.title} - output` : "Script output"; }, [data]);
 
@@ -187,12 +199,26 @@ export default function OutputViewer({ source }: { source: OutputSource }) {
         return () => window.removeEventListener("keydown", onKey);
     });
 
+    // A tab opened from a phone may not be allowed to close itself: then Back goes to where it was opened from, or to the run history.
+    const leave = () => {
+        window.close();
+        window.setTimeout(() => {
+            if (window.closed) return;
+            if (window.history.length > 1) window.history.back();
+            else router.push("/automation?tab=history");
+        }, 200);
+    };
+
     const statusTone = !data ? "" : data.running ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : data.exitCode === 0 || data.status === "succeeded" || data.status === "done" ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" : "bg-red-500/15 text-red-700 dark:text-red-300";
 
     return (
-        <div className="flex h-dvh flex-col bg-background text-foreground" data-testid="output-viewer">
+        <div className="flex h-[var(--vvh,100dvh)] flex-col bg-background text-foreground" data-testid="output-viewer">
             <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-                <div className="min-w-0 flex-1 basis-48">
+                <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-1 text-xs" onClick={leave} data-testid="output-back" aria-label="Close this output and go back">
+                    <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                    Back
+                </Button>
+                <div className="min-w-0 flex-1 basis-40">
                     <h1 className="truncate text-sm font-semibold">{data?.title ?? "Script output"}</h1>
                     <p className="truncate text-xs text-muted-foreground">{data?.subtitle ?? (error ? "" : "Loading…")}</p>
                 </div>
@@ -235,7 +261,7 @@ export default function OutputViewer({ source }: { source: OutputSource }) {
 
             {error ? <p role="alert" className="border-b bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p> : null}
 
-            <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-card p-2 font-mono text-xs leading-5" data-testid="output-body" onScroll={(e) => { const el = e.currentTarget; if (data?.running && el.scrollHeight - el.scrollTop - el.clientHeight > 80) setFollow(false); }}>
+            <div ref={scroller} className="min-h-0 flex-1 overflow-auto overscroll-contain bg-card p-2 font-mono text-xs leading-5 [-webkit-overflow-scrolling:touch]" data-testid="output-body" onScroll={(e) => { const el = e.currentTarget; if (data?.running && el.scrollHeight - el.scrollTop - el.clientHeight > 80) setFollow(false); }}>
                 {data && shown.length === 0 ? (
                     <p className="p-2 text-muted-foreground">{data.running ? "Waiting for the device to answer. The output appears here when the run ends." : filter === "all" ? "No output." : "Nothing on that stream."}</p>
                 ) : null}

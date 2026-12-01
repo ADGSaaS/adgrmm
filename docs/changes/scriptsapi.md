@@ -58,3 +58,7 @@ Set up: sign in as an Owner. Have one Windows test machine (or a throwaway VM) w
 * `scripts:read` lists names and parameters only; there is no API to read or change script text.
 * The API runs one script on one device per call.
 * The drift check in `backend-tests.yml` (`prisma migrate diff`) already reports many differences on `main` (tables created by raw SQL); this change adds the two new tables to that list.
+
+## Variables in script text
+
+`{{agent.hostname}}` and the other variables are replaced with plain text before a script is sent, so a script that is only `{{agent.hostname}}` becomes a bare word that the shell runs as a command. The script editor now explains this (Variables panel with click-to-insert, a warning on such a line, Preview for a device, and a hint in the history when a run failed that way). The rules and examples for PowerShell, bash and cmd are in [../API.md](../API.md), section "Device and customer variables in the script text"; the details of this change are in [mobileux.md](mobileux.md).

@@ -119,5 +119,29 @@ check("a custom value that a shell could act on is never put into the script tex
     assert.ok(!r.scriptText.includes("a;b"));
 });
 
+// ---- the hint on a failed run: "is not recognized" for exactly a value a variable filled in ----
+const psErr = "OCI-PF5WDSTA : The term 'OCI-PF5WDSTA' is not recognized as the name of a cmdlet, function, script file, or operable program.\nAt C:\ProgramData\AdgRmm\jobs\job-1.ps1:1 char:1";
+const envFilled = { ADG_AGENT_HOSTNAME: "OCI-PF5WDSTA", ADG_AGENT_CUSTOMER: "Acme" };
+
+check("a PowerShell 'is not recognized' for the filled-in value gets a hint that suggests quoting or the environment variable", () => {
+    const h = m.substitutedValueHint(psErr, "OCI-PF5WDSTA", envFilled);
+    assert.match(h, /OCI-PF5WDSTA/);
+    assert.match(h, /Write-Output/);
+    assert.match(h, /ADG_AGENT_HOSTNAME/);
+});
+
+check("the hint also covers cmd and bash wording", () => {
+    assert.ok(m.substitutedValueHint("'OCI-PF5WDSTA' is not recognized as an internal or external command,\r\noperable program or batch file.", "OCI-PF5WDSTA", envFilled));
+    assert.ok(m.substitutedValueHint("/tmp/job.sh: line 1: OCI-PF5WDSTA: command not found", "OCI-PF5WDSTA", envFilled));
+});
+
+check("no hint when the unrecognized word is not a filled-in value, or was not a line of its own", () => {
+    assert.equal(m.substitutedValueHint("The term 'Get-Nothing' is not recognized as the name of a cmdlet", "Get-Nothing", envFilled), null);
+    assert.equal(m.substitutedValueHint(psErr, "Write-Output OCI-PF5WDSTA", envFilled), null);
+    assert.equal(m.substitutedValueHint(psErr, "OCI-PF5WDSTA", {}), null);
+    assert.equal(m.substitutedValueHint("everything fine", "OCI-PF5WDSTA", envFilled), null);
+    assert.equal(m.substitutedValueHint(psErr, "OCI-PF5WDSTA", null), null);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

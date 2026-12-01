@@ -57,6 +57,8 @@ type HistoryItem = {
     exitCode: number | null;
     stdout: string;
     stderr: string;
+    /** Set by the server when the error is a value a variable filled in being run as a command. */
+    hint?: string | null;
 };
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -416,7 +418,7 @@ function HistoryRow({ item }: { item: HistoryItem }) {
     const [open, setOpen] = React.useState(false);
     return (
         <li>
-            <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-5 py-4 text-left text-sm hover:bg-accent">
+            <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-4 py-4 text-left text-sm hover:bg-accent sm:px-5">
                 <ChevronRight className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-90")} aria-hidden="true" />
                 <span className="min-w-0 flex-1 basis-48">
                     <span className="block truncate text-sm font-medium">{item.scriptName}</span>
@@ -427,15 +429,17 @@ function HistoryRow({ item }: { item: HistoryItem }) {
                 <span className={cn("rounded px-1.5 py-0.5 text-xs capitalize", STATUS_STYLES[item.status] ?? "bg-muted text-muted-foreground")}>{item.status}</span>
             </button>
             {open ? (
-                <div className="space-y-2 border-t border-border/60 bg-muted/30 px-5 py-3">
+                <div className="min-w-0 space-y-2 border-t border-border/60 bg-muted/30 px-4 py-3 sm:px-5">
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                         {item.exitCode !== null ? <span>Exit code {item.exitCode}</span> : null}
                         <span>Finished: {when(item.finishedAt)}</span>
                         <Link href={`/devices/${encodeURIComponent(item.device.id)}`} className="underline underline-offset-2">Open {item.device.name}</Link>
                         <EnlargeButton source={{ src: "run", id: item.id }} className="ml-auto h-7 gap-1 text-xs" />
                     </div>
-                    {item.stdout ? <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs">{item.stdout}</pre> : null}
-                    {item.stderr ? <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs text-red-600 dark:text-red-400">{item.stderr}</pre> : null}
+                    {item.hint ? <p role="note" className="break-words rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs" data-testid="run-hint"><strong>Hint:</strong> {item.hint}</p> : null}
+                    {/* Each output is its own bounded box that scrolls both ways by touch; on a phone it is short enough to leave room to scroll the page past it. */}
+                    {item.stdout ? <pre tabIndex={0} aria-label="Output" className="max-h-[40dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs sm:max-h-72">{item.stdout}</pre> : null}
+                    {item.stderr ? <pre tabIndex={0} aria-label="Errors" className="max-h-[30dvh] overflow-auto whitespace-pre-wrap break-words rounded bg-background p-2 font-mono text-xs text-red-600 dark:text-red-400 sm:max-h-48">{item.stderr}</pre> : null}
                     {!item.stdout && !item.stderr ? <p className="text-xs text-muted-foreground">No output.</p> : null}
                 </div>
             ) : null}

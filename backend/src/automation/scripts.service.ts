@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { JobsService } from "../jobs/jobs.service";
+import { AGENT_PROPERTIES, customEnvName, envName, substitutedValueHint } from "../jobs/script-properties";
 import { BUILTIN_CATEGORIES } from "./builtin-scripts.types";
 import { ALL_BUILTIN_SCRIPTS, textHash } from "./builtin-scripts";
 import { configurationOf } from "./builtin-scripts.service";
@@ -458,6 +459,37 @@ ${runText}`).digest("hex") : undefined;
         return this.runOnDevices(script, deviceIds, supplied ?? {}, userId, null);
     }
 
+    /** The variables a script can use: the agent properties, and the customer custom fields in use. For the editor's variables panel. */
+    async variables() {
+        const organizationId = await this.orgs.getDefaultOrganizationId();
+        const defs = await this.prisma.custom_field_defs.findMany({ where: { organization_id: organizationId, entity: "customer", active: true }, orderBy: [{ sort_order: "asc" }, { label: "asc" }], select: { key: true, label: true, type: true } });
+        return {
+            agent: Object.entries(AGENT_PROPERTIES).map(([name, description]) => ({ name, token: `{{agent.${name}}}`, env: envName(name), description })),
+            customer: defs.map((d) => ({ key: d.key, token: `{{customer.${d.key}}}`, env: customEnvName(d.key), label: d.label, type: d.type })),
+        };
+    }
+
+    /**
+     * The script exactly as one device would be sent it: the part for its system, with variables filled in (or the stop message a real run would
+     * get). Read-only: nothing is created or run. The device's access is checked by the caller.
+     */
+    async previewForDevice(input: ScriptInput, deviceId: string) {
+        const config = this.validate(input);
+        const device = await this.prisma.devices.findUnique({ where: { id: deviceId }, select: { id: true, hostname: true, alias: true, operating_system: true, agents: { select: { id: true, facts: true } } } });
+        if (!device) throw new NotFoundException("Device not found");
+        const name = device.alias || device.hostname;
+        if (!device.agents) return { device: name, applies: false, reason: "It has no agent, so a run could not start.", language: config.language, used: false, ok: false, scriptText: "", problems: [] as string[], envNames: [] as string[] };
+        const os = String((device.agents.facts as any)?.os || device.operating_system || "");
+        const system = systemOf(os);
+        const both = config.platform === "both" || config.platform === "all";
+        if (config.platform === "both" && system === "macos") return { device: name, applies: false, reason: "This script is made for Windows and Linux, not for macOS.", language: config.language, used: false, ok: false, scriptText: "", problems: [] as string[], envNames: [] as string[] };
+        if (!both && !languageFits(config.language, os)) return { device: name, applies: false, reason: `This ${config.language} script does not run on ${os || "this system"}.`, language: config.language, used: false, ok: false, scriptText: "", problems: [] as string[], envNames: [] as string[] };
+        const language: ScriptLanguage = both ? (system === "windows" ? "powershell" : "bash") : config.language;
+        const text = both && system === "macos" ? config.macosScript ?? "" : both && system !== "windows" ? config.linuxScript ?? "" : input.script ?? "";
+        const out = await this.jobs.previewScriptText(device.agents.id, language, text);
+        return { device: name, applies: true, reason: null as string | null, language, ...out };
+    }
+
     async history(params: { automationId?: string; deviceId?: string; cursor?: string; limit?: number | string }) {
         const limit = Math.min(Math.max(Number(params.limit) || 50, 1), 200);
         const rows = await this.prisma.script_runs.findMany({
@@ -474,8 +506,21 @@ ${runText}`).digest("hex") : undefined;
             },
         });
         const page = rows.slice(0, limit);
+        // A failed run whose error names a value that a variable filled in gets a hint (what was sent is read only for those runs).
+        const suspects = page.filter((r) => r.jobs.job_results?.stderr && /not recognized|command not found/i.test(r.jobs.job_results.stderr));
+        const hints = new Map<string, string>();
+        if (suspects.length) {
+            const sent = await this.prisma.jobs.findMany({ where: { id: { in: suspects.map((r) => r.job_id) } }, select: { id: true, payload: true } });
+            const byJob = new Map(sent.map((j) => [j.id, (j.payload ?? {}) as { scriptText?: unknown; env?: Record<string, unknown> }]));
+            for (const r of suspects) {
+                const payload = byJob.get(r.job_id);
+                const hint = payload ? substitutedValueHint(r.jobs.job_results?.stderr ?? "", String(payload.scriptText ?? ""), payload.env) : null;
+                if (hint) hints.set(r.id, hint);
+            }
+        }
         return {
             items: page.map((r) => ({
+                hint: hints.get(r.id) ?? null,
                 id: r.id,
                 jobId: r.job_id,
                 scriptName: r.script_name,
