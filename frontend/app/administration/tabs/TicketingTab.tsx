@@ -8,6 +8,7 @@ import { Pager, usePaged } from "@/components/pager";
 import { TabsContent } from "@/components/ui/tabs";
 import { LabeledInput, CheckToggle } from "../helpers";
 import { Separator } from "@/components/ui/separator";
+import { SectionTabs } from "@/components/section-tabs";
 import {
     Dialog,
     DialogContent,
@@ -532,276 +533,284 @@ export default function TicketingTab({ push }: TicketingTabProps) {
                 </CardHeader>
 
                 <CardContent className="space-y-6 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-                    <PresetVarBrowser push={push} />
+                    <SectionTabs
+                        pageKey="admin.ticketing"
+                        sections={[
+                        {
+                            key: "canned",
+                            label: "Canned responses",
+                            description: "Pre-written replies technicians can insert into tickets.",
+                            children: (
+                                <>
+                            {/* Canned Responses */}
+                            <div className="space-y-3">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0">
+                                        <h2 className="text-base font-semibold">Canned Responses</h2>
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            Pre-written responses technicians can insert. Preset variables + custom variables are supported.
+                                        </p>
+                                    </div>
 
-                    <Separator />
+                                    <div className="flex shrink-0 items-center gap-2">
+                                        <Button variant="outline" onClick={loadCanned} disabled={loading}>
+                                            Refresh
+                                        </Button>
 
-                    {/* Email-to-ticket (still stubbed UI) */}
-                    <div>
-                        <h2 className="mb-2 text-base font-semibold">Email to Ticket</h2>
-                        <div className="p-4 border rounded-md space-y-4">
-                            <CheckToggle
-                                label="Enable Email-to-Ticket"
-                                checked={emailToTicketEnabled}
-                                onChange={(v: boolean) => setEmailToTicketEnabled(v)}
-                            />
-                            <LabeledInput
-                                label="Ingestion Email Address"
-                                value={ingestionEmail}
-                                onChange={(v: string) => setIngestionEmail(v)}
-                            />
-                        </div>
-                    </div>
+                                        <Button onClick={openCreate} disabled={loading || permDenied || !canWrite}>
+                                            + New
+                                        </Button>
+                                    </div>
+                                </div>
 
-                    <Separator />
+                                {permDenied && (
+                                    <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+                                        You don’t have permission to view/manage canned responses. Required permission:{" "}
+                                        <span className="font-mono">tickets.canned.read</span>
+                                    </div>
+                                )}
 
-                    <div>
-                        <h2 className="mb-2 text-base font-semibold">Ticket Categories</h2>
-                        <LabeledInput
-                            label="Categories (comma-separated)"
-                            value={categories}
-                            onChange={(v: string) => setCategories(v)}
-                        />
-                    </div>
+                                {err && (
+                                    <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm">
+                                        {err}
+                                    </div>
+                                )}
 
-                    <div>
-                        <h2 className="mb-2 text-base font-semibold">Ticket Priorities</h2>
-                        <LabeledInput
-                            label="Priorities (comma-separated)"
-                            value={priorities}
-                            onChange={(v: string) => setPriorities(v)}
-                        />
-                    </div>
+                                <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+                                    <div className="overflow-x-auto">
+                                        <table className="min-w-full text-sm">
+                                            <thead>
+                                                <tr className="border-b border-border/60">
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Title</th>
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active</th>
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Updated</th>
+                                                    <th className="px-5 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Actions</th>
+                                                </tr>
+                                            </thead>
 
-                    <Separator />
+                                            <tbody className="divide-y divide-border/60">
+                                                {loading && (
+                                                    <tr>
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
+                                                            Loading…
+                                                        </td>
+                                                    </tr>
+                                                )}
 
-                    {/* Custom Variables */}
-                    <div className="space-y-3">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0">
-                                <h2 className="text-base font-semibold">Custom Variables</h2>
-                                <p className="text-xs text-muted-foreground mt-1">
-                                    Define admin-managed custom variables used in canned responses. Reference them like{" "}
-                                    <span className="font-mono">{customToken("companyName")}</span>.
-                                </p>
+                                                {!loading && !permDenied && items.length === 0 && (
+                                                    <tr>
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
+                                                            No canned responses yet.
+                                                        </td>
+                                                    </tr>
+                                                )}
+
+                                                {!loading && itemsPaged.rows.map((r) => (
+                                                    <tr key={r.id} className="hover:bg-accent">
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <div className="font-medium">{r.title}</div>
+                                                            <div className="text-xs text-muted-foreground line-clamp-1">
+                                                                {r.body}
+                                                            </div>
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <span
+                                                                className={cn(
+                                                                    "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                                                    r.isActive
+                                                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                                                        : "bg-muted text-muted-foreground"
+                                                                )}
+                                                            >
+                                                                {r.isActive ? "Yes" : "No"}
+                                                            </span>
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground">
+                                                            {fmtWhen(r.updatedAt)}
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <div className="flex items-center justify-end gap-2">
+                                                                <Button variant="outline" onClick={() => openEdit(r)} disabled={permDenied || saving}>
+                                                                    Edit
+                                                                </Button>
+                                                                <Button variant="destructive" onClick={() => deleteCanned(r.id)} disabled={permDenied || saving}>
+                                                                    Delete
+                                                                </Button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                {items.length > 0 && <Pager paged={itemsPaged} noun="responses" />}
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-2">
-                                <Button variant="outline" onClick={loadVars} disabled={varLoading}>
-                                    Refresh
-                                </Button>
-                                <Button onClick={openVarCreate} disabled={varLoading || varPermDenied || !canWrite}>
-                                    + New
-                                </Button>
-                            </div>
-                        </div>
-
-                        {(varPermDenied || permDenied) && (
-                            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-                                You don’t have permission to view/manage variables. Required permission:{" "}
-                                <span className="font-mono">tickets.canned.read</span>
-                            </div>
-                        )}
-
-                        {varErr && (
-                            <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm">
-                                {varErr}
-                            </div>
-                        )}
-
-                        <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-                            <div className="overflow-x-auto">
-                                <table className="min-w-full text-sm">
-                                    <thead>
-                                        <tr className="border-b border-border/60">
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Key</th>
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active</th>
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Updated</th>
-                                            <th className="px-5 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Actions</th>
-                                        </tr>
-                                    </thead>
-
-                                    <tbody className="divide-y divide-border/60">
-                                        {varLoading && (
-                                            <tr>
-                                                <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
-                                                    Loading…
-                                                </td>
-                                            </tr>
-                                        )}
-
-                                        {!varLoading && !varPermDenied && varItems.length === 0 && (
-                                            <tr>
-                                                <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
-                                                    No custom variables yet.
-                                                </td>
-                                            </tr>
-                                        )}
-
-                                        {!varLoading && varPaged.rows.map((v) => (
-                                            <tr key={v.id} className="hover:bg-accent">
-                                                <td className="px-5 py-4 text-sm">
-                                                    <div className="font-medium font-mono">{v.key}</div>
-                                                    <div className="text-xs text-muted-foreground line-clamp-1">
-                                                        Example usage:{" "}
-                                                        <span className="font-mono">{customToken(v.key)}</span>
-                                                    </div>
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm">
-                                                    <span
-                                                        className={cn(
-                                                            "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                                                            v.isActive
-                                                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                                                : "bg-muted text-muted-foreground"
-                                                        )}
-                                                    >
-                                                        {v.isActive ? "Yes" : "No"}
-                                                    </span>
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm text-muted-foreground">
-                                                    {fmtWhen(v.updatedAt)}
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm">
-                                                    <div className="flex items-center justify-end gap-2">
-                                                        <Button variant="outline" onClick={() => openVarEdit(v)} disabled={varSaving || varPermDenied}>
-                                                            Edit
-                                                        </Button>
-                                                        <Button variant="destructive" onClick={() => deleteVar(v.id)} disabled={varSaving || varPermDenied}>
-                                                            Delete
-                                                        </Button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        {varItems.length > 0 && <Pager paged={varPaged} noun="variables" />}
-                    </div>
-
-                    <Separator />
-
-                    {/* Canned Responses */}
-                    <div className="space-y-3">
-                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                            <div className="min-w-0">
-                                <h2 className="text-base font-semibold">Canned Responses</h2>
-                                <p className="text-xs text-muted-foreground mt-1">
-                                    Pre-written responses technicians can insert. Preset variables + custom variables are supported.
-                                </p>
-                            </div>
-
-                            <div className="flex shrink-0 items-center gap-2">
-                                <Button variant="outline" onClick={loadCanned} disabled={loading}>
-                                    Refresh
-                                </Button>
-
-                                <Button onClick={openCreate} disabled={loading || permDenied || !canWrite}>
-                                    + New
-                                </Button>
-                            </div>
-                        </div>
-
-                        {permDenied && (
-                            <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
-                                You don’t have permission to view/manage canned responses. Required permission:{" "}
-                                <span className="font-mono">tickets.canned.read</span>
-                            </div>
-                        )}
-
-                        {err && (
-                            <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm">
-                                {err}
-                            </div>
-                        )}
-
-                        <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
-                            <div className="overflow-x-auto">
-                                <table className="min-w-full text-sm">
-                                    <thead>
-                                        <tr className="border-b border-border/60">
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Title</th>
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active</th>
-                                            <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Updated</th>
-                                            <th className="px-5 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Actions</th>
-                                        </tr>
-                                    </thead>
-
-                                    <tbody className="divide-y divide-border/60">
-                                        {loading && (
-                                            <tr>
-                                                <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
-                                                    Loading…
-                                                </td>
-                                            </tr>
-                                        )}
-
-                                        {!loading && !permDenied && items.length === 0 && (
-                                            <tr>
-                                                <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
-                                                    No canned responses yet.
-                                                </td>
-                                            </tr>
-                                        )}
-
-                                        {!loading && itemsPaged.rows.map((r) => (
-                                            <tr key={r.id} className="hover:bg-accent">
-                                                <td className="px-5 py-4 text-sm">
-                                                    <div className="font-medium">{r.title}</div>
-                                                    <div className="text-xs text-muted-foreground line-clamp-1">
-                                                        {r.body}
-                                                    </div>
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm">
-                                                    <span
-                                                        className={cn(
-                                                            "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
-                                                            r.isActive
-                                                                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                                                : "bg-muted text-muted-foreground"
-                                                        )}
-                                                    >
-                                                        {r.isActive ? "Yes" : "No"}
-                                                    </span>
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm text-muted-foreground">
-                                                    {fmtWhen(r.updatedAt)}
-                                                </td>
-
-                                                <td className="px-5 py-4 text-sm">
-                                                    <div className="flex items-center justify-end gap-2">
-                                                        <Button variant="outline" onClick={() => openEdit(r)} disabled={permDenied || saving}>
-                                                            Edit
-                                                        </Button>
-                                                        <Button variant="destructive" onClick={() => deleteCanned(r.id)} disabled={permDenied || saving}>
-                                                            Delete
-                                                        </Button>
-                                                    </div>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
-                        {items.length > 0 && <Pager paged={itemsPaged} noun="responses" />}
-                    </div>
-
-                    <div className="text-right">
-                        <Button
+                            <div className="text-right">
+                                <Button
                            
-                            onClick={() => push({ title: "Ticketing settings saved", kind: "success" })}
-                        >
-                            Save Ticketing Settings
-                        </Button>
-                    </div>
+                                    onClick={() => push({ title: "Ticketing settings saved", kind: "success" })}
+                                >
+                                    Save Ticketing Settings
+                                </Button>
+                            </div>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "presets",
+                            label: "Preset variables",
+                            description: "Variables the system fills in, such as the customer and ticket details.",
+                            children: <PresetVarBrowser push={push} />,
+                        },
+                        {
+                            key: "custom",
+                            label: "Custom variables",
+                            description: "Variables you define for use in canned responses.",
+                            children: (
+                                <>
+                            {/* Custom Variables */}
+                            <div className="space-y-3">
+                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                                    <div className="min-w-0">
+                                        <h2 className="text-base font-semibold">Custom Variables</h2>
+                                        <p className="text-xs text-muted-foreground mt-1">
+                                            Define admin-managed custom variables used in canned responses. Reference them like{" "}
+                                            <span className="font-mono">{customToken("companyName")}</span>.
+                                        </p>
+                                    </div>
+
+                                    <div className="flex shrink-0 items-center gap-2">
+                                        <Button variant="outline" onClick={loadVars} disabled={varLoading}>
+                                            Refresh
+                                        </Button>
+                                        <Button onClick={openVarCreate} disabled={varLoading || varPermDenied || !canWrite}>
+                                            + New
+                                        </Button>
+                                    </div>
+                                </div>
+
+                                {(varPermDenied || permDenied) && (
+                                    <div className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm">
+                                        You don’t have permission to view/manage variables. Required permission:{" "}
+                                        <span className="font-mono">tickets.canned.read</span>
+                                    </div>
+                                )}
+
+                                {varErr && (
+                                    <div className="rounded-md border border-red-500/30 bg-red-500/10 p-3 text-sm">
+                                        {varErr}
+                                    </div>
+                                )}
+
+                                <div className="overflow-hidden rounded-xl border border-border/70 bg-card">
+                                    <div className="overflow-x-auto">
+                                        <table className="min-w-full text-sm">
+                                            <thead>
+                                                <tr className="border-b border-border/60">
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Key</th>
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Active</th>
+                                                    <th className="px-5 py-3 text-left text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Updated</th>
+                                                    <th className="px-5 py-3 text-right text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Actions</th>
+                                                </tr>
+                                            </thead>
+
+                                            <tbody className="divide-y divide-border/60">
+                                                {varLoading && (
+                                                    <tr>
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
+                                                            Loading…
+                                                        </td>
+                                                    </tr>
+                                                )}
+
+                                                {!varLoading && !varPermDenied && varItems.length === 0 && (
+                                                    <tr>
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground" colSpan={4}>
+                                                            No custom variables yet.
+                                                        </td>
+                                                    </tr>
+                                                )}
+
+                                                {!varLoading && varPaged.rows.map((v) => (
+                                                    <tr key={v.id} className="hover:bg-accent">
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <div className="font-medium font-mono">{v.key}</div>
+                                                            <div className="text-xs text-muted-foreground line-clamp-1">
+                                                                Example usage:{" "}
+                                                                <span className="font-mono">{customToken(v.key)}</span>
+                                                            </div>
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <span
+                                                                className={cn(
+                                                                    "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                                                                    v.isActive
+                                                                        ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                                                        : "bg-muted text-muted-foreground"
+                                                                )}
+                                                            >
+                                                                {v.isActive ? "Yes" : "No"}
+                                                            </span>
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm text-muted-foreground">
+                                                            {fmtWhen(v.updatedAt)}
+                                                        </td>
+
+                                                        <td className="px-5 py-4 text-sm">
+                                                            <div className="flex items-center justify-end gap-2">
+                                                                <Button variant="outline" onClick={() => openVarEdit(v)} disabled={varSaving || varPermDenied}>
+                                                                    Edit
+                                                                </Button>
+                                                                <Button variant="destructive" onClick={() => deleteVar(v.id)} disabled={varSaving || varPermDenied}>
+                                                                    Delete
+                                                                </Button>
+                                                            </div>
+                                                        </td>
+                                                    </tr>
+                                                ))}
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                                {varItems.length > 0 && <Pager paged={varPaged} noun="variables" />}
+                            </div>
+                                </>
+                            ),
+                        },
+                        {
+                            key: "general",
+                            label: "Email, categories and priorities",
+                            description: "Email-to-ticket, ticket categories and priorities.",
+                            children: (
+                                <>
+                            {/* Email-to-ticket (still stubbed UI) */}
+                            <div>
+                                <h2 className="mb-2 text-base font-semibold">Email to Ticket</h2>
+                                <div className="p-4 border rounded-md space-y-4">
+                                    <CheckToggle
+                                        label="Enable Email-to-Ticket"
+                                        checked={emailToTicketEnabled}
+                                        onChange={(v: boolean) => setEmailToTicketEnabled(v)}
+                                    />
+                                    <LabeledInput
+                                        label="Ingestion Email Address"
+                                        value={ingestionEmail}
+                                        onChange={(v: string) => setIngestionEmail(v)}
+                                    />
+                                </div>
+                            </div>
+                                </>
+                            ),
+                        },
+                        ]}
+                    />
                 </CardContent>
             </Card>
 
