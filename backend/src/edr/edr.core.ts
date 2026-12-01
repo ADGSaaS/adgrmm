@@ -12,7 +12,7 @@ export const VENDORS: Array<{ key: Vendor; label: string; fields: Array<{ name: 
         key: "mde", label: "Microsoft Defender for Endpoint",
         fields: [
             { name: "tenant", label: "Tenant ID or domain", help: "The customer's Microsoft Entra tenant." },
-            { name: "appId", label: "Application (client) ID", help: "An app registration with the Microsoft Threat Protection permission Machine.Read.All (application), admin consent given." },
+            { name: "appId", label: "Application (client) ID", help: "An app registration with the application permission Machine.Read.All from the WindowsDefenderATP API (in Entra: API permissions, Add a permission, APIs my organization uses, search for WindowsDefenderATP; it is not listed under Microsoft Threat Protection), admin consent given." },
             { name: "secret", label: "Client secret (value)", secret: true, help: "Shown once when the secret is made." },
         ],
     },

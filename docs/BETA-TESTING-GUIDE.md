@@ -1643,7 +1643,7 @@ Expected result: The Defender data matches Windows Security; the three buttons s
 Report if: Any value differs from Windows Security, a button does nothing or errors, the device is wrongly shown "offline", or there is a way to disable Defender from the console. Items read as the system account (TPM, full BitLocker detail) are checked only by parser tests so compare these with extra care.
 
 ### 8.2 EDR and antivirus integrations
-Needs: A real account for at least one of: Microsoft Defender for Endpoint (an Entra app with Machine.Read.All), SentinelOne (Viewer API token), Huntress (API key and secret), CrowdStrike Falcon (API client with Hosts read). Console login. Enrolled devices that the product also protects (matching serial or name).
+Needs: A real account for at least one of: Microsoft Defender for Endpoint (an Entra app with the application permission Machine.Read.All from the WindowsDefenderATP API, found under APIs my organization uses, not under Microsoft Threat Protection), SentinelOne (Viewer API token), Huntress (API key and secret), CrowdStrike Falcon (API client with Hosts read). Console login. Enrolled devices that the product also protects (matching serial or name).
 Steps:
 1. Open Monitoring > EDR and antivirus.
 2. Click "Connect a console", pick the "Product", fill in the credentials, choose "Which customer is this console for?" (a customer, or "All customers (one console for everyone)") and click Connect/Save.
