@@ -21,7 +21,7 @@ import { PermissionPicker, ScopePicker, SCOPE_LABEL, usePermissionGroups, type S
 
 export type GroupsTabProps = { push: (t: any) => void };
 
-type Group = { id: string; name: string; description: string | null; memberCount: number; permissions: string[]; scope: ScopeItem[]; updatedAt: string };
+type Group = { id: string; name: string; description: string | null; color: string | null; memberCount: number; openTickets: number; waitingTickets: number; permissions: string[]; scope: ScopeItem[]; updatedAt: string };
 type Person = { id: string; name: string; email: string; status: string };
 type Detail = Group & { members: Person[] };
 type Section = "details" | "members" | "permissions" | "access";
@@ -81,7 +81,7 @@ export default function GroupsTab({ push }: GroupsTabProps) {
                 <CardHeader className="p-0 pb-5">
                     <CardTitle className="text-xl tracking-tight">Groups</CardTitle>
                     <CardDescription>
-                        Put technicians into groups. A group can give permissions on top of each person&apos;s role, and can limit which customers, sites and tagged devices its members see. A person gets everything from their role plus everything from every group they are in. If neither they nor their groups name any customer, site or tag, they see everything.
+                        Put technicians into groups, such as IT Support or Design Technology. A group is also an assignment team: on a ticket you can assign it to a group instead of a person, and it then shows up in its members&apos; &quot;Assigned to my groups&quot; filter in Tickets. A group can give permissions on top of each person&apos;s role, and can limit which customers, sites and tagged devices its members see. A person gets everything from their role plus everything from every group they are in. If neither they nor their groups name any customer, site or tag, they see everything.
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
@@ -108,7 +108,9 @@ export default function GroupsTab({ push }: GroupsTabProps) {
                                     <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="font-medium">{g.name}</span>
+                                            {g.color ? <span aria-hidden className="inline-block h-3 w-3 rounded-full border" style={{ backgroundColor: g.color }} /> : null}
                                             <Pill>{g.memberCount} {g.memberCount === 1 ? "person" : "people"}</Pill>
+                                            <Pill tone={g.openTickets ? "warn" : "muted"}>{g.openTickets} open ticket{g.openTickets === 1 ? "" : "s"} assigned{g.waitingTickets ? `, ${g.waitingTickets} waiting for someone` : ""}</Pill>
                                             <Pill tone={g.permissions.length ? "good" : "muted"}>{g.permissions.length ? `${g.permissions.length} permission${g.permissions.length === 1 ? "" : "s"}` : "No extra permissions"}</Pill>
                                             <Pill tone={g.scope.length ? "warn" : "muted"}>{accessSummary(g)}</Pill>
                                         </div>
@@ -161,6 +163,7 @@ function GroupEditor({ id, canWrite, onClose, onSaved }: { id: string | null; ca
     const [loaded, setLoaded] = React.useState(id === null);
     const [name, setName] = React.useState("");
     const [description, setDescription] = React.useState("");
+    const [color, setColor] = React.useState("");
     const [perms, setPerms] = React.useState<string[]>([]);
     const [scope, setScope] = React.useState<ScopeItem[]>([]);
     const [memberIds, setMemberIds] = React.useState<string[]>([]);
@@ -176,7 +179,7 @@ function GroupEditor({ id, canWrite, onClose, onSaved }: { id: string | null; ca
     React.useEffect(() => {
         if (!id) return;
         jfetch<Detail>(`/api/admin/groups/${id}`)
-            .then((d) => { setName(d.name); setDescription(d.description ?? ""); setPerms(d.permissions); setScope(d.scope); setMemberIds(d.members.map((m) => m.id)); setLoaded(true); })
+            .then((d) => { setName(d.name); setDescription(d.description ?? ""); setColor(d.color ?? ""); setPerms(d.permissions); setScope(d.scope); setMemberIds(d.members.map((m) => m.id)); setLoaded(true); })
             .catch((e) => { setError(errorText(e)); setLoaded(true); });
     }, [id]);
 
@@ -195,7 +198,7 @@ function GroupEditor({ id, canWrite, onClose, onSaved }: { id: string | null; ca
         setSaving(true);
         setError(null);
         try {
-            const body = { name: name.trim(), description: description.trim() || null, permissions: perms, scope: scope.map((s) => ({ kind: s.kind, id: s.id })), memberIds };
+            const body = { name: name.trim(), description: description.trim() || null, color: color || null, permissions: perms, scope: scope.map((s) => ({ kind: s.kind, id: s.id })), memberIds };
             if (id) await jfetch(`/api/admin/groups/${id}`, { method: "PATCH", body });
             else await jfetch("/api/admin/groups", { method: "POST", body });
             onSaved(`${name.trim()} saved.`);
@@ -235,8 +238,16 @@ function GroupEditor({ id, canWrite, onClose, onSaved }: { id: string | null; ca
                                 <Input id="group-name" value={name} disabled={readOnly} onChange={(e) => setName(e.target.value)} maxLength={64} aria-invalid={nameBad} className={cn(nameBad && badClass)} />
                             </Field>
                             <Field label="Description" htmlFor="group-desc" hint="Optional. Say who belongs here and why.">
-                                <Textarea id="group-desc" value={description} disabled={readOnly} onChange={(e) => setDescription(e.target.value)} rows={3} />
+                                <Textarea id="group-desc" value={description} disabled={readOnly} onChange={(e) => setDescription(e.target.value)} rows={3} maxLength={200} />
                             </Field>
+                            <Field label="Colour" htmlFor="group-color" hint="Optional. The team's badge on tickets uses it.">
+                                <div className="flex items-center gap-2">
+                                    <input id="group-color" type="color" value={color || "#64748b"} disabled={readOnly} onChange={(e) => setColor(e.target.value)} className="h-9 w-14 cursor-pointer rounded border border-input bg-background p-1" />
+                                    <span className="text-sm text-muted-foreground">{color || "No colour"}</span>
+                                    {color && !readOnly ? <Button type="button" size="sm" variant="ghost" onClick={() => setColor("")}>Clear</Button> : null}
+                                </div>
+                            </Field>
+                            <p className="rounded-md border border-border/70 bg-muted/40 p-3 text-sm text-muted-foreground">This group is also a team for tickets: choose it in the Assign to list on a ticket. Who is told when a ticket is handed to a team is set in Ticket emails.</p>
                         </div>
                     )}
                     {loaded && section === "members" && (

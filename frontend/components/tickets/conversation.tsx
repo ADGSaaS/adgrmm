@@ -33,6 +33,12 @@ export type Ticket = {
 
     assignedTo?: string | null;
     assigneeUserId?: string | null;
+    /** The team (user group) the ticket was handed to. It sits beside the person: a team, a person, both or neither. */
+    assignedGroupId?: string | null;
+    assignedGroupName?: string | null;
+    assignedGroupColor?: string | null;
+    /** Tags, as stored. */
+    tags?: string[];
 
     customerId?: string | null;
     /** The customer (client) the ticket is for. */
@@ -82,7 +88,7 @@ export type ActivityChange = {
     kind: "change";
     createdAt: string;
     actor: string;
-    field: "status" | "priority" | "assignee" | "title" | "dueAt" | "collaborators";
+    field: "status" | "priority" | "assignee" | "team" | "tags" | "title" | "dueAt" | "collaborators";
     from?: string | null;
     to?: string | null;
 };

@@ -8,6 +8,7 @@ import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { ALL_PERMISSIONS, PERMISSION_DEFINITIONS } from "../auth/policy";
 import { Actor, assertCanGrant } from "../access/grant-rules";
+import { cleanColor, cleanDescription } from "../tickets/ticket-groups.core";
 
 export type ScopeKind = "customer" | "site" | "tag";
 export type ScopeItem = { kind: ScopeKind; id: string; name?: string; customer?: string };
@@ -16,7 +17,12 @@ export type GroupDto = {
     id: string;
     name: string;
     description: string | null;
+    /** A colour (#rrggbb) for the team's badge on tickets, or null. */
+    color: string | null;
     memberCount: number;
+    /** Tickets handed to this group as a team that are not resolved or closed, and how many of them nobody has picked up yet. */
+    openTickets: number;
+    waitingTickets: number;
     permissions: string[];
     scope: ScopeItem[];
     createdAt: string;
@@ -26,6 +32,7 @@ export type GroupDto = {
 export type GroupInput = {
     name?: string;
     description?: string | null;
+    color?: string | null;
     permissions?: string[];
     scope?: { kind: string; id: string }[];
     memberIds?: string[];
@@ -128,6 +135,9 @@ export class GroupsService {
             id: g.id,
             name: g.name,
             description: g.description ?? null,
+            color: g.color ?? null,
+            openTickets: 0,
+            waitingTickets: 0,
             memberCount: g._count?.user_group_members ?? 0,
             permissions: (g.user_group_permissions ?? []).map((p: any) => p.permission_key).sort(),
             scope: (g.user_group_scope ?? [])
@@ -144,7 +154,18 @@ export class GroupsService {
         const orgId = await this.orgs.getDefaultOrganizationId();
         const rows = await this.prisma.user_groups.findMany({ where: { organization_id: orgId }, include: this.include });
         const names = await this.scopeNames(rows.flatMap((g) => g.user_group_scope.map((s) => ({ kind: s.kind, id: s.target_id }))));
-        return rows.map((g) => this.toDto(g, names)).sort((a, b) => a.name.localeCompare(b.name));
+        const load = await this.ticketLoad(orgId);
+        return rows.map((g) => ({ ...this.toDto(g, names), ...(load.get(g.id) ?? {}) })).sort((a, b) => a.name.localeCompare(b.name));
+    }
+
+    /** Open tickets handed to each group as a team, and how many nobody has taken yet. Administration sees every ticket of the organization. */
+    private async ticketLoad(orgId: string): Promise<Map<string, { openTickets: number; waitingTickets: number }>> {
+        const rows = await this.prisma.$queryRaw<{ group_id: string; open: number; waiting: number }[]>`
+            SELECT t.assigned_group_id::text AS group_id, count(*)::int AS open, count(*) FILTER (WHERE t.assignee_user_id IS NULL)::int AS waiting
+              FROM tickets t
+             WHERE t.organization_id = ${orgId}::uuid AND t.assigned_group_id IS NOT NULL AND t.status::text NOT IN ('resolved', 'closed')
+             GROUP BY t.assigned_group_id`;
+        return new Map(rows.map((r) => [r.group_id, { openTickets: r.open, waitingTickets: r.waiting }]));
     }
 
     async get(id: string): Promise<GroupDto & { members: { id: string; name: string; email: string; status: string }[] }> {
@@ -157,8 +178,10 @@ export class GroupsService {
             where: { group_id: id },
             select: { users: { select: { id: true, email: true, first_name: true, last_name: true, status: true } } },
         });
+        const load = await this.ticketLoad(orgId);
         return {
             ...this.toDto(g, names),
+            ...(load.get(g.id) ?? {}),
             members: members
                 .map((m) => ({ id: m.users.id, email: String(m.users.email), name: [m.users.first_name, m.users.last_name].filter(Boolean).join(" ") || String(m.users.email).split("@")[0], status: m.users.status === "disabled" ? "suspended" : String(m.users.status) }))
                 .sort((a, b) => a.name.localeCompare(b.name)),
@@ -174,7 +197,7 @@ export class GroupsService {
         const scope = await this.cleanScope(orgId, input.scope);
         const memberIds = await this.usersInOrg(orgId, input.memberIds ?? []);
         await this.ensureCatalog();
-        const g = await this.prisma.user_groups.create({ data: { organization_id: orgId, name, description: String(input.description ?? "").trim() || null }, select: { id: true } });
+        const g = await this.prisma.user_groups.create({ data: { organization_id: orgId, name, description: cleanDescription(input.description), color: cleanColor(input.color) }, select: { id: true } });
         await this.writeParts(g.id, { permissions, scope, memberIds });
         return { id: g.id };
     }
@@ -185,13 +208,14 @@ export class GroupsService {
         const current = await this.prisma.user_groups.findFirst({ where: { id, organization_id: orgId }, include: { user_group_permissions: true } });
         if (!current) throw new NotFoundException("Group not found.");
 
-        const data: { name?: string; description?: string | null; updated_at: Date } = { updated_at: new Date() };
+        const data: { name?: string; description?: string | null; color?: string | null; updated_at: Date } = { updated_at: new Date() };
         if (input.name !== undefined) {
             const name = this.cleanName(input.name);
             if (await this.nameTaken(orgId, name, id)) throw new ConflictException("A group with that name already exists.");
             data.name = name;
         }
-        if (input.description !== undefined) data.description = String(input.description ?? "").trim() || null;
+        if (input.description !== undefined) data.description = cleanDescription(input.description);
+        if (input.color !== undefined) data.color = cleanColor(input.color);
 
         let permissions: string[] | undefined;
         if (input.permissions !== undefined) {

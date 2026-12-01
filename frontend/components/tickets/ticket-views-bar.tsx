@@ -15,6 +15,9 @@ import { jfetch } from "@/lib/api";
 import { messageOf, type SavedTicketView, type ViewFilters } from "@/lib/ticket-filters";
 
 export const ESCALATED_VIEW: ViewFilters = { escalated: true };
+/** Tickets handed to a team the person is in, and those of them nobody has picked up yet. */
+export const MY_GROUPS_VIEW: ViewFilters = { group: "mine" };
+export const UNASSIGNED_IN_GROUPS_VIEW: ViewFilters = { group: "mine", assignee: "unassigned" };
 
 export function useTicketViews() {
     const [views, setViews] = React.useState<SavedTicketView[]>([]);
@@ -110,6 +113,12 @@ export default function TicketViewsBar({ views, defaultId, current, activeId, on
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => onApply({ id: null, name: "Escalated tickets", filters: ESCALATED_VIEW })}>
                         <Bookmark className="mr-2 h-4 w-4 opacity-60" aria-hidden /> Escalated tickets
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onApply({ id: null, name: "Assigned to my groups", filters: MY_GROUPS_VIEW })}>
+                        <Bookmark className="mr-2 h-4 w-4 opacity-60" aria-hidden /> Assigned to my groups
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onApply({ id: null, name: "Unassigned in my groups", filters: UNASSIGNED_IN_GROUPS_VIEW })}>
+                        <Bookmark className="mr-2 h-4 w-4 opacity-60" aria-hidden /> Unassigned in my groups
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     {views.length === 0 ? <div className="px-2 py-3 text-center text-xs text-muted-foreground">No saved views yet</div> : null}

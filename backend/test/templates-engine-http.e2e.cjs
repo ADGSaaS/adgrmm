@@ -127,7 +127,7 @@ async function main() {
         const areas = new Set(items.map((i) => i.area));
         for (const a of ["tickets", "billing", "reports", "alerts", "accounts", "system"]) assert.ok(areas.has(a), a);
         for (const i of items) assert.ok(i.areaLabel && i.recipient !== undefined && i.variables.length && i.format, i.key);
-        for (const k of ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned", "chat_transcript", "sla_escalation", "report_delivery", "expiry_notice", "web_monitor", "backup_notice"]) assert.ok(items.some((i) => i.key === k), k);
+        for (const k of ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned", "ticket_group_assigned", "chat_transcript", "sla_escalation", "report_delivery", "expiry_notice", "web_monitor", "backup_notice"]) assert.ok(items.some((i) => i.key === k), k);
     });
 
     await test("an HTML wording is cleaned when saved (no scripts, handlers or unsafe links) and says so", async () => {
@@ -274,10 +274,10 @@ async function main() {
 
     await test("the matrix lists every event with defaults equal to today's behaviour and a template for each", async () => {
         const m = await matrix();
-        assert.deepEqual(m.events.map((e) => e.event), ["received", "reply", "resolved", "closed", "assigned"]);
-        assert.deepEqual(m.events.map((e) => [e.event, e.rule.enabled, e.source]), [["received", false, "default"], ["reply", true, "default"], ["resolved", false, "default"], ["closed", false, "default"], ["assigned", false, "default"]]);
+        assert.deepEqual(m.events.map((e) => e.event), ["received", "reply", "resolved", "closed", "assigned", "group_assigned"]);
+        assert.deepEqual(m.events.map((e) => [e.event, e.rule.enabled, e.source]), [["received", false, "default"], ["reply", true, "default"], ["resolved", false, "default"], ["closed", false, "default"], ["assigned", false, "default"], ["group_assigned", false, "default"]]);
         assert.equal(rule(m, "reply").rule.toRequester, true);
-        assert.deepEqual(m.templates.map((t) => t.key), ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned"]);
+        assert.deepEqual(m.templates.map((t) => t.key), ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned", "ticket_group_assigned"]);
         assert.equal((await call("/api/admin/ticket-emails", { token: tech.token })).status, 403);
         assert.equal((await call("/api/admin/ticket-emails")).status, 401);
     });

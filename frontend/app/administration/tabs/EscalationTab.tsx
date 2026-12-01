@@ -22,7 +22,7 @@ type Settings = {
     options: { users: { id: string; name: string }[]; groups: { id: string; name: string }[]; roles: { id: string; name: string }[] };
 };
 
-const KINDS: [Kind, string][] = [["none", "Nobody (keeps the assignee)"], ["user", "A person"], ["group", "A group (the one with the fewest open tickets)"], ["role", "A role (the one with the fewest open tickets)"]];
+const KINDS: [Kind, string][] = [["none", "Nobody (keeps the assignee)"], ["user", "A person"], ["group", "A group (the ticket is handed to the group as a team, and the member with the fewest open tickets takes it)"], ["role", "A role (the one with the fewest open tickets)"]];
 const sel = "h-9 rounded-md border border-input bg-background px-2 text-sm";
 
 function TargetPicker({ kind, id, options, onChange, label }: { kind: Kind; id: string | null; options: Settings["options"]; onChange: (kind: Kind, id: string | null) => void; label: string }) {

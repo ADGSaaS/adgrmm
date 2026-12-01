@@ -14,6 +14,7 @@ import { useMe } from "@/lib/use-me";
 import { hasPerm } from "@/lib/permissions";
 import { ArrowUpCircle } from "lucide-react";
 import { EscalateDialog, LevelBadge, useEscalationRights } from "@/components/tickets/escalation";
+import { AssignSelect, TagChips, TeamBadge, assignValue, useTagCatalog, useTeams, type AssignPatch } from "@/components/tickets/team-bits";
 
 function NewReplyPill() {
   return <span className="ml-2 inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 align-middle text-xs font-medium text-emerald-700 dark:text-emerald-300" title="The customer replied since you last opened this ticket">New reply</span>;
@@ -36,6 +37,11 @@ export type Ticket = {
 
   // what the backend actually returns (list endpoint)
   assigneeUserId?: string | null;
+  /** The team (user group) the ticket was handed to, beside the person. */
+  assignedGroupId?: string | null;
+  assignedGroupName?: string | null;
+  assignedGroupColor?: string | null;
+  tags?: string[];
 
   customerId?: string | null;
   createdAt?: string | null;
@@ -64,7 +70,7 @@ const PRIORITY_PICK = [
 ];
 const normPriority = (p?: string | null) => (String(p ?? "").toLowerCase() === "normal" ? "medium" : String(p ?? "").toLowerCase());
 
-export type InlinePatch = { priority?: string; assigneeUserId?: string | null };
+export type InlinePatch = { priority?: string; assigneeUserId?: string | null; assignedGroupId?: string | null };
 
 /** In a search: the words around the match, and whose reply or note they were in. */
 function MatchLine({ match, wrap }: { match?: Ticket["match"]; wrap?: boolean }) {
@@ -235,6 +241,8 @@ export default function TicketsTable(props: TicketsTableProps) {
   const list = React.useMemo(() => toArray((props as any).items), [props]);
 
   const usersMap = useUsersMap();
+  const teamHook = useTeams();
+  const tagCatalog = useTagCatalog();
   const userOptions = React.useMemo(() => Object.entries(usersMap).map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label)), [usersMap]);
   const me = useMe();
   const canEdit = !!onInlineEdit && hasPerm(me.permissions, "tickets.write");
@@ -245,7 +253,7 @@ export default function TicketsTable(props: TicketsTableProps) {
   /** Saves one change from a row. While it is saving that dropdown is locked; the page puts the old value back on failure. */
   const edit = React.useCallback(async (t: Ticket, patch: InlinePatch) => {
     if (!onInlineEdit) return;
-    const key = `${t.id}:${Object.keys(patch)[0]}`;
+    const key = `${t.id}:${Object.keys(patch).some((k) => k.startsWith("assign")) ? "assigneeUserId" : Object.keys(patch)[0]}`;
     setSaving((s) => ({ ...s, [key]: true }));
     try {
       await onInlineEdit(t, patch);
@@ -264,15 +272,32 @@ export default function TicketsTable(props: TicketsTableProps) {
       renderPriorityPill(t.priority)
     );
 
+  /** The person, or "<Team> (unassigned)" when only a team has the ticket; a team beside a person is shown under them. */
   const assigneeCell = (t: Ticket) => {
     const id = getAssigneeId(t);
-    if (!canEdit) return <Person name={getAssigneeLabel(t, usersMap) ?? (id ? `User ${shortId(id)}` : null)} />;
+    const person = getAssigneeLabel(t, usersMap) ?? (id ? `User ${shortId(id)}` : null);
+    // A team with nobody yet is the dropdown's own text ("<Team> (unassigned)"); beside a person it is a badge.
+    const team = t.assignedGroupId && (id || !canEdit) ? <TeamBadge name={t.assignedGroupName ?? "Team"} color={t.assignedGroupColor} waiting={!id} /> : null;
+    if (!canEdit) return (
+      <div className="grid gap-1">
+        {person || !team ? <Person name={person} /> : null}
+        {team}
+      </div>
+    );
     return (
-      <select aria-label={`Assignee of ticket ${ticketLabel(t)}`} className={selectCls} value={id ?? ""} disabled={!!saving[`${t.id}:assigneeUserId`]} onChange={(e) => void edit(t, { assigneeUserId: e.currentTarget.value || null })}>
-        <option value="">Unassigned</option>
-        {id && !usersMap[id] ? <option value={id}>{`User ${shortId(id)}`}</option> : null}
-        {userOptions.map((u) => (<option key={u.id} value={u.id}>{u.label}</option>))}
-      </select>
+      <div className="grid gap-1">
+        <AssignSelect
+          label={`Assignee of ticket ${ticketLabel(t)}`}
+          className={selectCls}
+          value={assignValue({ assigneeUserId: id, assignedGroupId: t.assignedGroupId })}
+          people={userOptions}
+          teams={teamHook.teams}
+          fallbackName={person ?? t.assignedGroupName ?? undefined}
+          disabled={!!saving[`${t.id}:assigneeUserId`]}
+          onPick={(patch: AssignPatch) => void edit(t, patch)}
+        />
+        {team}
+      </div>
     );
   };
 
@@ -322,6 +347,7 @@ export default function TicketsTable(props: TicketsTableProps) {
             <LevelBadge level={row.original.escalationLevel} name={row.original.escalationLevelName} className="ml-2 align-middle" />
             <MatchLine match={row.original.match} />
             <DeviceLine names={row.original.deviceNames} count={row.original.deviceCount} />
+            <TagChips tags={row.original.tags} colors={tagCatalog.colors} />
           </div>
         ),
       },
@@ -359,7 +385,7 @@ export default function TicketsTable(props: TicketsTableProps) {
       },
       {
         id: "assignee",
-        accessorFn: (t) => (getAssigneeLabel(t, usersMap) ?? getAssigneeId(t) ?? "").toString().toLowerCase(),
+        accessorFn: (t) => (getAssigneeLabel(t, usersMap) ?? getAssigneeId(t) ?? t.assignedGroupName ?? "").toString().toLowerCase(),
         header: ({ column }) => <SortHeader column={column} label="Assignee" />,
         cell: ({ row }) => assigneeCell(row.original),
       },
@@ -415,7 +441,7 @@ export default function TicketsTable(props: TicketsTableProps) {
     return cols;
     // renderStatusPill / renderPriorityPill are rebuilt each render but only draw pills.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [showCustomer, usersMap, canEdit, canUp, saving, escSummary]);
+  }, [showCustomer, usersMap, canEdit, canUp, saving, escSummary, teamHook.teams, tagCatalog.colors]);
 
   // Phones and tablets: one card per ticket, paged the same way.
   const cards = usePaged(list, "tickets-cards", 25);
@@ -440,6 +466,7 @@ export default function TicketsTable(props: TicketsTableProps) {
                   </div>
                   <MatchLine match={t.match} wrap />
                   <DeviceLine names={t.deviceNames} count={t.deviceCount} />
+                  <TagChips tags={t.tags} colors={tagCatalog.colors} className="mt-0" />
                   <div className="flex flex-wrap items-center gap-2">
                     {renderStatusPill(t.status)}
                     {renderPriorityPill(t.priority)}
@@ -449,7 +476,7 @@ export default function TicketsTable(props: TicketsTableProps) {
                     {showCustomer && t.customerId ? (<><dt>Customer</dt><dd className="truncate">{t.customerId}</dd></>) : null}
                     {requester ? (<><dt>Requester</dt><dd className="truncate">{requester}</dd></>) : null}
                     <dt>Assignee</dt>
-                    <dd className="truncate">{assignee ?? "Unassigned"}</dd>
+                    <dd className="truncate">{assignee ?? (t.assignedGroupName ? `${t.assignedGroupName} (unassigned)` : "Unassigned")}{assignee && t.assignedGroupName ? ` · ${t.assignedGroupName}` : ""}</dd>
                     {t.updatedAt ? (<><dt>Updated</dt><dd className="truncate">{ago(t.updatedAt)}</dd></>) : null}
                   </dl>
                 </Link>

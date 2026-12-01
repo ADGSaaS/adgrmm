@@ -28,6 +28,7 @@ import { TicketCustomFieldsCard } from "@/components/tickets/ticket-custom-field
 import { TicketDevicesCard } from "@/components/tickets/ticket-devices-card";
 import { RequesterRow } from "@/components/tickets/requester-row";
 import { EscalationButtons, EscalationCard, LevelBadge } from "@/components/tickets/escalation";
+import { TagEditor, TeamBadge, useTagCatalog, useTeams } from "@/components/tickets/team-bits";
 import { type Ticket, type ActivityMessageOrNote, type ActivityItem, type CannedResponse, type LinkedTicket, type HistoryItem, type ConversationItem, type Attachment, SectionCard, ActivityCard, fmtWhen, getIsInternal, safeReadErrorMessage, useTicket, useTicketExtras, ConversationPanel, Composer } from "@/components/tickets/conversation";
 
 /* -------------------------------- Types -------------------------------- */
@@ -516,6 +517,9 @@ export default function TicketDetailPage() {
     const extras = useTicketExtras(id);
 
     const users = useOptions(["/api/users"], userMapper);
+    const teamList = useTeams();
+    const tagCatalog = useTagCatalog();
+    const me = useMe();
     const clients = useOptions(["/api/customers"], clientMapper);
     const sites = useOptions(["/api/sites", "/api/locations"], siteMapper);
 
@@ -526,7 +530,7 @@ export default function TicketDetailPage() {
     const btnSecondary = "bg-muted hover:bg-accent text-foreground focus:ring-ring";
 
     const [savingField, setSavingField] = React.useState<string | null>(null);
-    const canEditFields = hasPerm(useMe().permissions, "tickets.write");
+    const canEditFields = hasPerm(me.permissions, "tickets.write");
     const [linkModalOpen, setLinkModalOpen] = React.useState(false);
 
     const isResolvedOrClosed = ticket?.status === "resolved" || ticket?.status === "closed";
@@ -632,6 +636,50 @@ export default function TicketDetailPage() {
 
         if (fieldName) setSavingField(null);
     }
+
+    /** The person picks the ticket up. The team it was handed to stays on it. */
+    const assignToMe = () => (me.user?.id ? patchTicket({ assigneeUserId: me.user.id }, "assigneeUserId") : undefined);
+    const teamOptions = teamList.teams.map((g) => ({ value: g.id, label: g.name }));
+    const teamRow = ticket ? (
+        <div>
+            <EditableSelectRow
+                label="Team"
+                value={ticket.assignedGroupId ?? ""}
+                placeholder="Assign to a team"
+                options={teamOptions}
+                saving={savingField === "assignedGroupId"}
+                onSave={(v) => patchTicket({ assignedGroupId: v }, "assignedGroupId")}
+                displayValue={ticket.assignedGroupId ? `${ticket.assignedGroupName ?? "Team"}${ticket.assigneeUserId ? "" : " (unassigned)"}` : undefined}
+            />
+            {ticket.assignedGroupId && !ticket.assigneeUserId ? <p className="mt-1 text-xs text-muted-foreground">Nobody in the team has picked this up yet.</p> : null}
+        </div>
+    ) : null;
+    const assignMeButton = ticket && canEditFields && me.user?.id && ticket.assigneeUserId !== me.user.id ? (
+        <button type="button" disabled={savingField === "assigneeUserId"} className="mt-1 inline-flex h-7 items-center rounded-lg border border-input px-2 text-xs text-foreground hover:bg-accent disabled:opacity-50" onClick={() => void assignToMe()}>
+            Assign to me
+        </button>
+    ) : null;
+    const tagsRow = ticket ? (
+        <div>
+            <dt className="text-muted-foreground">Tags</dt>
+            <dd className="mt-1">
+                <TagEditor
+                    idPrefix={`ticket-tags-${ticket.id}`}
+                    value={ticket.tags ?? []}
+                    catalog={tagCatalog}
+                    disabled={!canEditFields}
+                    onChange={async (next) => {
+                        const res = await fetch(`${API}/api/tickets/${ticket.id}/tags`, { method: "PUT", credentials: "include", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tags: next }) });
+                        if (!res.ok) throw new Error(await safeReadErrorMessage(res));
+                        const out = await res.json().catch(() => null);
+                        setTicket({ ...ticket, tags: Array.isArray(out?.tags) ? out.tags : next });
+                        void tagCatalog.reload();
+                        await extras.refetch({ silent: true });
+                    }}
+                />
+            </dd>
+        </div>
+    ) : null;
 
     /** The conversation in a window of its own, to keep beside the work. The same window is reused for the same ticket. */
     const openPopout = () => {
@@ -818,6 +866,9 @@ export default function TicketDetailPage() {
                                             saving={savingField === "assigneeUserId"}
                                             onSave={(v) => patchTicket({ assigneeUserId: v }, "assigneeUserId")}
                                         />
+                                        {assignMeButton}
+                                        {teamRow}
+                                        {tagsRow}
                                         <InlineDateRow
                                             label="Due date"
                                             value={ticket.dueAt}
@@ -1052,6 +1103,9 @@ export default function TicketDetailPage() {
                                                         saving={savingField === "assigneeUserId"}
                                                         onSave={(v) => patchTicket({ assigneeUserId: v }, "assigneeUserId")}
                                                     />
+                                                    {assignMeButton}
+                                                    {teamRow}
+                                                    {tagsRow}
                                                 </div>
 
                                                 <div className="space-y-3">

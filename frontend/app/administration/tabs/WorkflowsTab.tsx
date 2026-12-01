@@ -25,6 +25,7 @@ export default function WorkflowsTab({ push }: { push: ToastFn }) {
     const [preview, setPreview] = React.useState<{ id: string; p: Preview } | null>(null);
     const [busy, setBusy] = React.useState(false);
     const [people, setPeople] = React.useState<Array<{ id: string; name: string }>>([]);
+    const [teams, setTeams] = React.useState<Array<{ id: string; name: string }>>([]);
 
     const load = React.useCallback(async () => {
         try {
@@ -41,6 +42,7 @@ export default function WorkflowsTab({ push }: { push: ToastFn }) {
             const list: any[] = Array.isArray(u) ? u : Array.isArray(u?.items) ? u.items : [];
             setPeople(list.filter((x) => x?.id).map((x) => ({ id: String(x.id), name: String(x.name ?? x.displayName ?? x.fullName ?? x.email ?? x.id) })));
         }).catch(() => setPeople([]));
+        void jfetch<{ items: Array<{ id: string; name: string }> }>("/api/ticket-groups").then((g) => setTeams(g.items)).catch(() => setTeams([]));
     }, [load]);
 
     const act = async (fn: () => Promise<unknown>, ok?: string) => {
@@ -67,7 +69,7 @@ export default function WorkflowsTab({ push }: { push: ToastFn }) {
         type === "create_ticket" ? { type, subject: "{{title}}", description: "", priority: "medium" } : type === "notify" ? { type, subject: "", message: "" }
             : type === "set_priority" ? { type, priority: "high" } : type === "assign" ? { type, userId: people[0]?.id ?? "" } : { type: "run_script", scriptId: scripts[0]?.id ?? "" };
 
-    const describe = (a: Action) => a.type === "create_ticket" ? `Create ticket "${a.subject}"` : a.type === "notify" ? `Send notice "${a.subject}"` : a.type === "set_priority" ? `Set priority to ${a.priority}` : a.type === "assign" ? `Assign to ${people.find((p) => p.id === a.userId)?.name ?? "?"}` : `Run script "${scripts.find((s) => s.id === a.scriptId)?.name ?? "?"}"`;
+    const describe = (a: Action) => a.type === "create_ticket" ? `Create ticket "${a.subject}"` : a.type === "notify" ? `Send notice "${a.subject}"` : a.type === "set_priority" ? `Set priority to ${a.priority}` : a.type === "assign" ? `Assign to ${a.groupId ? `the team ${teams.find((g) => g.id === a.groupId)?.name ?? "?"}` : people.find((p) => p.id === a.userId)?.name ?? "?"}` : `Run script "${scripts.find((s) => s.id === a.scriptId)?.name ?? "?"}"`;
 
     return (
         <TabsContent value="workflows">
@@ -159,9 +161,10 @@ export default function WorkflowsTab({ push }: { push: ToastFn }) {
                                                 {["low", "medium", "high", "urgent"].map((p) => <option key={p} value={p}>{p}</option>)}
                                             </select>
                                         ) : a.type === "assign" ? (
-                                            <select className={ADMIN_SELECT} value={a.userId} onChange={(e) => setAct(i, { ...a, userId: e.target.value })}>
-                                                {people.length === 0 ? <option value="">No technicians found</option> : null}
-                                                {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                            <select className={ADMIN_SELECT} aria-label="Assign the ticket to" value={a.groupId ? `g:${a.groupId}` : `u:${a.userId ?? ""}`} onChange={(e) => setAct(i, e.target.value.startsWith("g:") ? { type: "assign", groupId: e.target.value.slice(2) } : { type: "assign", userId: e.target.value.slice(2) })}>
+                                                {people.length === 0 && teams.length === 0 ? <option value="u:">No technicians found</option> : null}
+                                                <optgroup label="People">{people.map((p) => <option key={p.id} value={`u:${p.id}`}>{p.name}</option>)}</optgroup>
+                                                {teams.length > 0 ? <optgroup label="Groups (teams)">{teams.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup> : null}
                                             </select>
                                         ) : (
                                             <select className={ADMIN_SELECT} value={a.scriptId} onChange={(e) => setAct(i, { ...a, scriptId: e.target.value })}>

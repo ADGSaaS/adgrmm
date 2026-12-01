@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { isCanonicalUuid } from "../common/agent-lookup.util";
 import { ticketScopeSql } from "./queues.service";
 import { listFilterSql, type ListFilters } from "../tickets/ticket-list-filters";
+import { teamFilterSql } from "../tickets/ticket-groups.core";
 
 export type ListExtras = ListFilters & {
     queueId?: string;
@@ -51,7 +52,7 @@ const DUE_ORDER = Prisma.sql`(SELECT LEAST(
         CASE WHEN s.resolution_done_at IS NULL THEN s.resolution_due_at END)
       FROM ticket_sla s WHERE s.ticket_id = t.id)`;
 
-export function buildExtras(q: ListExtras, who: { userId: string | null; allowed: string[] | null }): { active: boolean; sql: Prisma.Sql[]; order: Prisma.Sql } {
+export function buildExtras(q: ListExtras, who: { userId: string | null; allowed: string[] | null; /** The person chose to have "My tickets" include tickets waiting for their teams. */ includeGroups?: boolean }): { active: boolean; sql: Prisma.Sql[]; order: Prisma.Sql } {
     const sql: Prisma.Sql[] = [];
     if (who.allowed) sql.push(ticketScopeSql(who.allowed, who.userId));
 
@@ -60,7 +61,9 @@ export function buildExtras(q: ListExtras, who: { userId: string | null; allowed
         else if (isCanonicalUuid(q.queueId)) sql.push(Prisma.sql`t.queue_id = ${q.queueId}::uuid`);
         else throw new BadRequestException("queueId must be a queue id or none.");
     }
-    if (q.assignee) {
+    const team = teamFilterSql({ group: q.group, assignee: q.assignee, userId: who.userId, includeGroups: who.includeGroups === true });
+    sql.push(...team.sql);
+    if (q.assignee && !team.assigneeHandled) {
         if (q.assignee === "unassigned") sql.push(Prisma.sql`t.assignee_user_id IS NULL`);
         else if (q.assignee === "me") sql.push(who.userId && isCanonicalUuid(who.userId) ? Prisma.sql`t.assignee_user_id = ${who.userId}::uuid` : Prisma.sql`FALSE`);
         else if (isCanonicalUuid(q.assignee)) sql.push(Prisma.sql`t.assignee_user_id = ${q.assignee}::uuid`);

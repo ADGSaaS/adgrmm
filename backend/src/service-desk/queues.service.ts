@@ -1,3 +1,4 @@
+import { mineIncludesGroups } from "../tickets/ticket-prefs";
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
@@ -32,7 +33,8 @@ const OPEN = Prisma.sql`t.status::text NOT IN ('resolved', 'closed')`;
 /** Customers a limited person may see, as SQL on tickets t: their customers' tickets, and tickets assigned to them. */
 export function ticketScopeSql(allowed: string[] | null, userId: string | null): Prisma.Sql {
     if (!allowed) return Prisma.sql`TRUE`;
-    return Prisma.sql`(t.client_id = ANY(${allowed}::uuid[]) ${userId && isCanonicalUuid(userId) ? Prisma.sql`OR t.assignee_user_id = ${userId}::uuid` : Prisma.empty})`;
+    // A person limited to some customers also sees the tickets handed to them, and those handed to a team they are in.
+    return Prisma.sql`(t.client_id = ANY(${allowed}::uuid[]) ${userId && isCanonicalUuid(userId) ? Prisma.sql`OR t.assignee_user_id = ${userId}::uuid OR t.assigned_group_id IN (SELECT m.group_id FROM user_group_members m WHERE m.user_id = ${userId}::uuid)` : Prisma.empty})`;
 }
 
 @Injectable()
@@ -68,10 +70,15 @@ export class QueuesService {
 
     /** Numbers for the tickets screen: each queue, tickets in no queue, the person's own tickets and everything unassigned. */
     async counts(orgId: string, allowed: string[] | null, userId: string | null) {
+        const includeGroups = await mineIncludesGroups(this.prisma, userId);
         const queues = await this.list(orgId, allowed, userId);
-        const [row] = await this.prisma.$queryRaw<{ open: number; mine: number; unassigned: number; no_queue: number; breached: number }[]>`
+        const me = userId && isCanonicalUuid(userId) ? userId : null;
+        const myGroup = me ? Prisma.sql`t.assigned_group_id IN (SELECT m.group_id FROM user_group_members m WHERE m.user_id = ${me}::uuid)` : Prisma.sql`FALSE`;
+        const [row] = await this.prisma.$queryRaw<{ open: number; mine: number; my_groups: number; my_groups_waiting: number; unassigned: number; no_queue: number; breached: number }[]>`
             SELECT count(*)::int AS open,
-                   count(*) FILTER (WHERE ${userId && isCanonicalUuid(userId) ? Prisma.sql`t.assignee_user_id = ${userId}::uuid` : Prisma.sql`FALSE`})::int AS mine,
+                   count(*) FILTER (WHERE ${me ? Prisma.sql`t.assignee_user_id = ${me}::uuid` : Prisma.sql`FALSE`} ${includeGroups ? Prisma.sql`OR (t.assignee_user_id IS NULL AND ${myGroup})` : Prisma.empty})::int AS mine,
+                   count(*) FILTER (WHERE ${myGroup})::int AS my_groups,
+                   count(*) FILTER (WHERE t.assignee_user_id IS NULL AND ${myGroup})::int AS my_groups_waiting,
                    count(*) FILTER (WHERE t.assignee_user_id IS NULL)::int AS unassigned,
                    count(*) FILTER (WHERE t.queue_id IS NULL)::int AS no_queue,
                    count(*) FILTER (WHERE s.response_breached_at IS NOT NULL AND s.response_done_at IS NULL OR s.resolution_breached_at IS NOT NULL AND s.resolution_done_at IS NULL)::int AS breached
@@ -80,6 +87,8 @@ export class QueuesService {
         return {
             open: row?.open ?? 0,
             mine: row?.mine ?? 0,
+            myGroups: row?.my_groups ?? 0,
+            myGroupsWaiting: row?.my_groups_waiting ?? 0,
             unassigned: row?.unassigned ?? 0,
             noQueue: row?.no_queue ?? 0,
             breached: row?.breached ?? 0,

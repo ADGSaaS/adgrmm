@@ -29,6 +29,8 @@ type TicketContext = {
     requester: Person | null;
     assignee: Person | null;
     portalAccountId: string | null;
+    /** The team (user group) the ticket was handed to, with its active members who have an email address. */
+    team: { id: string; name: string; members: Array<Person & { userId: string }> } | null;
 };
 
 const AUTHOR = "Email";
@@ -113,7 +115,7 @@ export class TicketMailService {
         const t = await this.prisma.tickets.findUnique({
             where: { id: ticketId },
             select: {
-                id: true, organization_id: true, ticket_number: true, subject: true, status: true, priority: true, client_id: true, assignee_user_id: true, portal_account_id: true, requester_customer_contact_id: true,
+                id: true, organization_id: true, ticket_number: true, subject: true, status: true, priority: true, client_id: true, assignee_user_id: true, assigned_group_id: true, portal_account_id: true, requester_customer_contact_id: true,
                 contacts: { select: { email: true, name: true } },
             },
         });
@@ -131,6 +133,14 @@ export class TicketMailService {
         const tray = await this.prisma.$queryRaw<Array<{ requester_email: string | null; requester_name: string | null }>>`SELECT requester_email, requester_name FROM public.tray_help_requests WHERE ticket_id = ${ticketId}::uuid AND requester_email IS NOT NULL LIMIT 1`.catch(() => []);
         if (tray[0]?.requester_email) requester = { email: tray[0].requester_email.trim().toLowerCase(), name: tray[0].requester_name ?? requester?.name ?? "" };
         const assignee = t.assignee_user_id ? await this.prisma.users.findUnique({ where: { id: t.assignee_user_id }, select: { email: true, first_name: true, last_name: true, status: true } }) : null;
+        let team: TicketContext["team"] = null;
+        if (t.assigned_group_id) {
+            const g = await this.prisma.user_groups.findUnique({
+                where: { id: t.assigned_group_id },
+                select: { id: true, name: true, user_group_members: { where: { users: { status: "active" } }, take: 200, select: { users: { select: { id: true, email: true, first_name: true, last_name: true } } } } },
+            });
+            if (g) team = { id: g.id, name: g.name, members: g.user_group_members.filter((m) => m.users.email).map((m) => ({ userId: m.users.id, email: String(m.users.email).toLowerCase(), name: [m.users.first_name, m.users.last_name].filter(Boolean).join(" ") || String(m.users.email) })) };
+        }
         const customer = t.client_id ? (await this.prisma.clients.findUnique({ where: { id: t.client_id }, select: { name: true } }))?.name ?? "" : "";
         return {
             id: t.id,
@@ -144,6 +154,7 @@ export class TicketMailService {
             requester,
             assignee: assignee && assignee.status === "active" && assignee.email ? { email: String(assignee.email).toLowerCase(), name: [assignee.first_name, assignee.last_name].filter(Boolean).join(" ") || String(assignee.email) } : null,
             portalAccountId: t.portal_account_id,
+            team,
         };
     }
 
@@ -166,6 +177,7 @@ export class TicketMailService {
             requester: ctx.requester?.name ?? "",
             customer: ctx.customer,
             technician: ctx.assignee?.name ?? "",
+            team: ctx.team?.name ?? "",
             message: extra.message ?? "",
             actor: extra.actor ?? "",
             ticket_link_line: base ? `Open the ticket: ${base}/tickets/${ctx.id}` : "",
@@ -205,7 +217,11 @@ export class TicketMailService {
             }
             const people = new Map<string, Person>();
             if (rule.toRequester && ctx.requester) people.set(ctx.requester.email, ctx.requester);
-            if (rule.toAssignee && ctx.assignee && !(opts.actorUserId && (await this.sameUser(opts.actorUserId, ctx.assignee.email)))) people.set(ctx.assignee.email, ctx.assignee);
+            if (event !== "group_assigned" && rule.toAssignee && ctx.assignee && !(opts.actorUserId && (await this.sameUser(opts.actorUserId, ctx.assignee.email)))) people.set(ctx.assignee.email, ctx.assignee);
+            // "The assignee" of a team assignment is every member of the team, except the person who did it.
+            if (event === "group_assigned" && rule.toAssignee && ctx.team) {
+                for (const m of ctx.team.members) if (!(opts.actorUserId && m.userId === opts.actorUserId)) people.set(m.email, { email: m.email, name: m.name });
+            }
             for (const a of rule.extraAddresses) if (!people.has(a)) people.set(a, { email: a, name: "" });
             await this.dropMailboxItself(ctx.orgId, people);
             if (people.size === 0) {
@@ -219,8 +235,10 @@ export class TicketMailService {
                 const r = await this.deliver(p.email, { ...mail, subject: withTicketTag(mail.subject, ctx.number) });
                 if (r.ok) sent.push(p.email);
                 else this.log.warn(`Ticket email ${event} to ${p.email} not sent: ${r.result}`);
-                await this.note(ticketId, r.ok ? `${eventInfo(event).label} email sent to ${p.email}.` : `${eventInfo(event).label} email to ${p.email} could not be sent: ${r.result}`.slice(0, 400));
+                // A team can have many members: one line for all of them instead of one each.
+                if (event !== "group_assigned") await this.note(ticketId, r.ok ? `${eventInfo(event).label} email sent to ${p.email}.` : `${eventInfo(event).label} email to ${p.email} could not be sent: ${r.result}`.slice(0, 400));
             }
+            if (event === "group_assigned") await this.note(ticketId, `${eventInfo(event).label} email sent to ${sent.length} of ${people.size} people.`);
             return { sent };
         } catch (e) {
             this.log.warn(`Ticket email ${event} failed: ${(e as Error).message}`);

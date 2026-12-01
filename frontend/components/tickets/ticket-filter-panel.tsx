@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { jfetch } from "@/lib/api";
 import { EMPTY_FILTERS, PRIORITY_CHOICES, STATUS_CHOICES, type TicketFilters } from "@/lib/ticket-filters";
+import { TagEditor, useTagCatalog, useTeams } from "@/components/tickets/team-bits";
 
 type Option = { id: string; name: string };
 
@@ -26,7 +27,9 @@ function CheckGroup({ legend, choices, value, onChange }: { legend: string; choi
     );
 }
 
-export default function TicketFilterPanel({ filters, onChange, whose }: { filters: TicketFilters; onChange: (f: TicketFilters) => void; /** The Whose tickets tab: with My tickets or Unassigned chosen, the assignee choice does not apply. */ whose: string }) {
+export default function TicketFilterPanel({ filters, onChange, whose, includeGroups, onIncludeGroups }: { filters: TicketFilters; onChange: (f: TicketFilters) => void; /** The Whose tickets tab: with My tickets or Unassigned chosen, the assignee choice does not apply. */ whose: string; /** The person's own choice: My tickets also lists the tickets waiting for their groups. */ includeGroups: boolean; onIncludeGroups: (on: boolean) => void }) {
+    const teams = useTeams();
+    const tagCatalog = useTagCatalog();
     const [users, setUsers] = React.useState<Option[]>([]);
     const [customers, setCustomers] = React.useState<Option[]>([]);
     React.useEffect(() => {
@@ -54,6 +57,16 @@ export default function TicketFilterPanel({ filters, onChange, whose }: { filter
                 </select>
             </div>
             <div className="grid gap-1">
+                <label htmlFor="tf-team" className="text-xs font-medium text-muted-foreground">Team (group)</label>
+                <select id="tf-team" className={field} value={filters.group} onChange={(e) => set({ group: e.target.value })}>
+                    <option value="">Any team</option>
+                    <option value="mine">Assigned to my groups</option>
+                    {teams.teams.map((g) => (<option key={g.id} value={g.id}>{`Assigned to ${g.name} (${g.open})`}</option>))}
+                    <option value="none">Not handed to a team</option>
+                </select>
+                <span className="text-xs text-muted-foreground">With the Unassigned tab this shows what is still waiting in the team.</span>
+            </div>
+            <div className="grid gap-1">
                 <label htmlFor="tf-customer" className="text-xs font-medium text-muted-foreground">Customer</label>
                 <select id="tf-customer" className={field} value={filters.clientId} onChange={(e) => set({ clientId: e.target.value })}>
                     <option value="">Any customer</option>
@@ -61,8 +74,20 @@ export default function TicketFilterPanel({ filters, onChange, whose }: { filter
                 </select>
             </div>
             <div className="grid gap-1">
-                <label htmlFor="tf-tags" className="text-xs font-medium text-muted-foreground">Tags (any of, separated by commas)</label>
-                <Input id="tf-tags" value={filters.tags} onChange={(e) => set({ tags: e.target.value })} placeholder="vip, onboarding" className="h-9" />
+                <span className="text-xs font-medium text-muted-foreground">Tags (pick several)</span>
+                <TagEditor
+                    idPrefix="tf-tags"
+                    value={filters.tags.split(",").map((t) => t.trim()).filter(Boolean)}
+                    catalog={tagCatalog}
+                    placeholder="Choose tags to filter by"
+                    onChange={(next) => set({ tags: next.join(", ") })}
+                />
+                {filters.tags.split(",").filter((t) => t.trim()).length > 1 ? (
+                    <select aria-label="Match any or all of the tags" className={field} value={filters.tagMatch} onChange={(e) => set({ tagMatch: e.target.value === "all" ? "all" : "any" })}>
+                        <option value="any">Tickets with any of these tags</option>
+                        <option value="all">Tickets with all of these tags</option>
+                    </select>
+                ) : null}
             </div>
             <div className="grid gap-1">
                 <span className="text-xs font-medium text-muted-foreground">Date range</span>
@@ -78,6 +103,10 @@ export default function TicketFilterPanel({ filters, onChange, whose }: { filter
             <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:col-span-2 xl:col-span-1">
                 <input type="checkbox" checked={filters.escalated} onChange={(e) => set({ escalated: e.target.checked })} />
                 Escalated tickets only (above the first level)
+            </label>
+            <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm sm:col-span-2 xl:col-span-3">
+                <input type="checkbox" checked={includeGroups} onChange={(e) => onIncludeGroups(e.target.checked)} />
+                <span>My tickets also include tickets waiting for my groups (nobody has picked them up yet). Saved for you.</span>
             </label>
             <div className="flex items-end justify-end sm:col-span-2 xl:col-span-3">
                 <Button type="button" variant="ghost" size="sm" onClick={() => onChange(EMPTY_FILTERS)}>Clear these filters</Button>

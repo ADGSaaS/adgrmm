@@ -46,7 +46,7 @@ export const ALLOW_WRITE: RegExp[] = [
     /^\/api\/auth\/(login|logout)$/,
     /^\/api\/users\/me$/,
     /^\/api\/tickets(\/|$)/,
-    /^\/api\/ticket-(timers|templates|queues|routing-rules|contacts|custom-fields|views|escalation)(\/|$)/,
+    /^\/api\/ticket-(timers|templates|queues|routing-rules|contacts|custom-fields|views|escalation|prefs|groups|tags)(\/|$)/,
     /^\/api\/recurring-tickets(\/|$)/,
     /^\/api\/custom-fields(\/|$)/,
     /^\/api\/sla(\/|$)/,

@@ -22,6 +22,10 @@ export type ListFilters = {
     escalated?: string;
     /** Only tickets at exactly this level (1 to 3). */
     level?: string;
+    /** The team (user group) a ticket was handed to: "mine" (any of my groups), "none", or a group's id. With assignee=unassigned: waiting in that team. */
+    group?: string;
+    /** "all": a ticket with every one of the tags; anything else (default): with any of them. */
+    tagMatch?: string;
 };
 
 export const STATUS_VALUES = ["open", "in_progress", "pending", "resolved", "closed"] as const;
@@ -55,8 +59,12 @@ export function listFilterSql(q: ListFilters): Prisma.Sql[] {
         sql.push(Prisma.sql`t.client_id = ${q.clientId}::uuid`);
     }
 
+    if (q.tagMatch !== undefined && q.tagMatch !== "" && q.tagMatch !== "all" && q.tagMatch !== "any") throw new BadRequestException("tagMatch must be any or all.");
     const tags = words(q.tags, 10).map((x) => x.slice(0, 60).toLowerCase());
-    if (tags.length) sql.push(Prisma.sql`EXISTS (SELECT 1 FROM ticket_tags tg WHERE tg.ticket_id = t.id AND lower(tg.tag) = ANY(${tags}::text[]))`);
+    if (tags.length) {
+        if (q.tagMatch === "all") sql.push(Prisma.sql`(SELECT count(DISTINCT lower(tg.tag)) FROM ticket_tags tg WHERE tg.ticket_id = t.id AND lower(tg.tag) = ANY(${tags}::text[])) = ${new Set(tags).size}`);
+        else sql.push(Prisma.sql`EXISTS (SELECT 1 FROM ticket_tags tg WHERE tg.ticket_id = t.id AND lower(tg.tag) = ANY(${tags}::text[]))`);
+    }
 
     const field = q.dateField === "updated" ? Prisma.raw("t.updated_at") : Prisma.raw("t.created_at");
     if (q.dateField && q.dateField !== "created" && q.dateField !== "updated") throw new BadRequestException("dateField must be created or updated.");

@@ -15,6 +15,10 @@ export type ViewFilters = {
     tags?: string[];
     /** A queue id, or "none". */
     queueId?: string;
+    /** The team: "mine" (any of my groups), "none" or a group's id. With assignee "unassigned" it is the tickets still waiting in the team. */
+    group?: string;
+    /** "all": a ticket has to have every one of the tags; otherwise any of them. */
+    tagMatch?: "any" | "all";
     createdFrom?: string;
     createdTo?: string;
     dateField?: "created" | "updated";
@@ -64,6 +68,15 @@ export function cleanViewFilters(raw: unknown): ViewFilters {
         const q = String(i.queueId);
         if (q !== "none" && !isCanonicalUuid(q)) throw new BadRequestException("The queue is not valid.");
         out.queueId = q;
+    }
+    if (i.group !== undefined && i.group !== null && i.group !== "") {
+        const g = String(i.group);
+        if (g !== "mine" && g !== "none" && !isCanonicalUuid(g)) throw new BadRequestException("The team is not valid.");
+        out.group = g;
+    }
+    if (i.tagMatch !== undefined && i.tagMatch !== null && i.tagMatch !== "") {
+        if (i.tagMatch !== "any" && i.tagMatch !== "all") throw new BadRequestException("tagMatch must be any or all.");
+        if (i.tagMatch === "all") out.tagMatch = "all";
     }
     for (const k of ["createdFrom", "createdTo"] as const) {
         if (!i[k]) continue;

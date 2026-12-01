@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
+import { ArrayMaxSize, IsArray, IsIn, IsObject, IsOptional, IsString, IsUUID, MaxLength } from "class-validator";
 
 export class UpdateTicketDto {
   @IsOptional()
@@ -36,6 +36,19 @@ export class UpdateTicketDto {
   @IsOptional()
   @IsUUID()
   assigneeUserId?: string;
+
+  /** The team (a user group) the ticket is handed to; null takes it out of its team. The person (assigneeUserId) is a separate field and is left alone unless it is sent too. */
+  @IsOptional()
+  @IsUUID()
+  assignedGroupId?: string | null;
+
+  /** The ticket's tags: this list replaces them. They are trimmed and lower-cased; at most 20. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  tags?: string[];
 
   @IsOptional()
   @IsUUID()

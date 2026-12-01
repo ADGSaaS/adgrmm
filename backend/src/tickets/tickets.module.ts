@@ -25,11 +25,14 @@ import { TicketViewsService } from "./ticket-views.service";
 import { PeopleController } from "./people.controller";
 import { PeopleService } from "./people.service";
 import { SmtpModule } from "../smtp/smtp.module";
+import { TicketGroupsService } from "./ticket-groups.service";
+import { TicketTagsService } from "./ticket-tags.service";
+import { TicketTagsController, TicketTeamsController } from "./ticket-teams.controller";
 
 @Module({
   imports: [TemplatesModule, AuthModule, StorageModule, SupportMailboxModule, CustomersModule, WebhooksModule, AccessModule, ServiceDeskModule, SmtpModule],
-  controllers: [TicketsController, AdminTicketingController, TicketTimeController, TicketCustomFieldsController, TicketLinksController, EscalationController, TicketViewsController, PeopleController],
-  providers: [TicketsService, CannedResponsesService, TicketTimeService, TicketDevicesService, TicketContactsService, EscalationService, TicketViewsService, PeopleService],
-  exports: [TicketsService, CannedResponsesService, TicketTimeService, TicketDevicesService, TicketContactsService, EscalationService, PeopleService],
+  controllers: [TicketsController, AdminTicketingController, TicketTimeController, TicketCustomFieldsController, TicketLinksController, EscalationController, TicketViewsController, PeopleController, TicketTeamsController, TicketTagsController],
+  providers: [TicketsService, CannedResponsesService, TicketTimeService, TicketDevicesService, TicketContactsService, EscalationService, TicketViewsService, PeopleService, TicketGroupsService, TicketTagsService],
+  exports: [TicketsService, TicketGroupsService, TicketTagsService, CannedResponsesService, TicketTimeService, TicketDevicesService, TicketContactsService, EscalationService, PeopleService],
 })
 export class TicketsModule { }

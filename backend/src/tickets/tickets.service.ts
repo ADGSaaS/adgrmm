@@ -22,6 +22,10 @@ import type { SlaView } from "../service-desk/sla.service";
 import { checkTicketDevices, deviceLabel, linkTicketDevices, unlinkTicketDevice } from "./ticket-devices";
 import { requireCustomerContact } from "./ticket-contacts";
 import { EscalationService } from "./escalation.service";
+import { TicketGroupsService } from "./ticket-groups.service";
+import { TicketTagsService } from "./ticket-tags.service";
+import { mineIncludesGroups } from "./ticket-prefs";
+import { resolveTags } from "./ticket-groups.core";
 
 export type Ticket = {
   id: string;
@@ -36,6 +40,12 @@ export type Ticket = {
   priority: "low" | "medium" | "high" | "urgent";
 
   assigneeUserId: string | null;
+  /** The team (user group) the ticket was handed to. It sits beside the person: a ticket can have a team, a person, both or neither. */
+  assignedGroupId?: string | null;
+  assignedGroupName?: string | null;
+  assignedGroupColor?: string | null;
+  /** Tags, as stored. */
+  tags?: string[];
 
   requesterEmail: string | null;
 
@@ -119,7 +129,7 @@ export type ChangeActivityItem = {
   kind: "change";
   createdAt: string;
   actor: string;
-  field: "status" | "priority" | "assignee" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | "escalation" | `custom:${string}`;
+  field: "status" | "priority" | "assignee" | "team" | "tags" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | "escalation" | `custom:${string}`;
   from?: string | null;
   to?: string | null;
 };
@@ -197,6 +207,7 @@ const TICKET_FIELDS = {
   status: true,
   priority: true,
   assignee_user_id: true,
+  assigned_group_id: true,
   due_at: true,
   created_at: true,
   updated_at: true,
@@ -233,6 +244,7 @@ function toTicket(r: TicketRow): Ticket {
     priority: priorityDbToApi(r.priority),
 
     assigneeUserId: r.assignee_user_id,
+    assignedGroupId: r.assigned_group_id,
 
     requesterEmail: null,
     createdAt: r.created_at.toISOString(),
@@ -260,7 +272,7 @@ function relationFilters(q: ListTicketsQuery): Prisma.Sql[] {
 
 @Injectable()
 export class TicketsService {
-  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService, @Optional() private readonly escalation?: EscalationService, @Optional() private readonly ticketMail?: TicketMailService) { }
+  constructor(private readonly prisma: PrismaService, private readonly time: TicketTimeService, private readonly mailbox: SupportMailboxService, private readonly customFields: CustomFieldsService, private readonly webhooks: WebhooksService, private readonly desk: ServiceDeskService, private readonly access: ClientAccessService, @Optional() private readonly escalation?: EscalationService, @Optional() private readonly ticketMail?: TicketMailService, @Optional() private readonly teams?: TicketGroupsService, @Optional() private readonly tagStore?: TicketTagsService) { }
 
   async list(
     q: ListTicketsQuery,
@@ -281,7 +293,7 @@ export class TicketsService {
         : null;
 
     const viewer = req?.user?.id && isCanonicalUuid(String(req.user.id)) ? String(req.user.id) : null;
-    const extra = buildExtras(q as any, { userId: viewer, allowed: await this.access.allowedFor(viewer) });
+    const extra = buildExtras(q as any, { userId: viewer, allowed: await this.access.allowedFor(viewer), includeGroups: await mineIncludesGroups(this.prisma, viewer) });
 
     if ((q as any).search && String((q as any).search).trim()) {
       const term = String((q as any).search).trim().slice(0, 100);
@@ -397,12 +409,14 @@ export class TicketsService {
     return { items: await this.decorate(rows.map(toTicket), req), page, pageSize, total };
   }
 
-  /** True unless the person is limited to some customers and this ticket is neither theirs nor one of those customers'. */
-  private async canSee(req: any, row: { client_id: string | null; assignee_user_id: string | null }): Promise<boolean> {
+  /** True unless the person is limited to some customers and this ticket is neither theirs, nor their team's, nor one of those customers'. */
+  private async canSee(req: any, row: { client_id: string | null; assignee_user_id: string | null; assigned_group_id?: string | null }): Promise<boolean> {
     const userId = req?.user?.id ? String(req.user.id) : null;
     const allowed = await this.access.allowedFor(userId);
     if (!allowed) return true;
-    return (!!row.client_id && allowed.includes(row.client_id)) || (!!userId && row.assignee_user_id === userId);
+    if ((!!row.client_id && allowed.includes(row.client_id)) || (!!userId && row.assignee_user_id === userId)) return true;
+    // A ticket handed to a team is visible to the people in that team, as one handed to them is.
+    return !!this.teams && (await this.teams.isMember(userId && isCanonicalUuid(userId) ? userId : null, row.assigned_group_id ?? null));
   }
 
   /**
@@ -474,7 +488,22 @@ export class TicketsService {
     }
     await this.addServiceDesk(items);
     await this.addEscalation(items, req);
+    await this.addTeamAndTags(items);
     return items;
+  }
+
+  /** Adds the team's name and colour and the tags of each ticket. */
+  private async addTeamAndTags(items: Ticket[]): Promise<void> {
+    const [names, tags] = await Promise.all([
+      this.teams ? this.teams.namesOf(items.map((i) => i.assignedGroupId)) : Promise.resolve(new Map<string, { name: string; color: string | null }>()),
+      this.tagStore ? this.tagStore.tagsOf(items.map((i) => i.id)) : Promise.resolve(new Map<string, string[]>()),
+    ]);
+    for (const t of items) {
+      const g = t.assignedGroupId ? names.get(t.assignedGroupId) : undefined;
+      t.assignedGroupName = g?.name ?? null;
+      t.assignedGroupColor = g?.color ?? null;
+      t.tags = tags.get(t.id) ?? [];
+    }
   }
 
   /** Adds the name of the level each ticket is at (L1, L2, ... as the administrator named them). */
@@ -483,6 +512,11 @@ export class TicketsService {
     if (!this.escalation || !orgId || !isCanonicalUuid(orgId)) return;
     const names = await this.escalation.levelNames(orgId).catch(() => new Map<number, string>());
     for (const t of items) t.escalationLevelName = names.get(t.escalationLevel ?? 1) ?? `L${t.escalationLevel ?? 1}`;
+  }
+
+  /** The tags a ticket has now. */
+  async tagsOfTicket(id: string): Promise<string[]> {
+    return (await this.tagStore?.tagsOf([id]))?.get(id) ?? [];
   }
 
   /** This technician has now seen the ticket as it stands. */
@@ -530,6 +564,9 @@ export class TicketsService {
     if ((dto as any).priority === undefined && template) (dto as any).priority = template.priority;
     await this.assertClient((dto as any).clientId, orgId);
     const queueId = await this.checkQueue(orgId, (dto as any).queueId);
+    // The team the ticket is handed to, and its tags: checked before anything is saved.
+    const team = this.teams ? await this.teams.check(orgId, (dto as any).assignedGroupId) : null;
+    const newTags = resolveTags([], (dto as any).tags);
 
     // The customer, the contact who asked and the devices have to agree: the devices and the contact are the ticket's own customer's.
     const wantedDevices = [...new Set([...((dto as any).deviceId ? [String((dto as any).deviceId)] : []), ...(((dto as any).deviceIds as string[] | undefined) ?? [])])];
@@ -580,7 +617,10 @@ export class TicketsService {
         // Queue, routing rules and the SLA clocks, before the created event so it describes the ticket as routed.
         const source = opts?.source ?? (opts?.enforceRequired ? "ui" : "api");
         if (queueId) await this.prisma.tickets.updateMany({ where: { id: rows[0].id }, data: { queue_id: queueId } });
+        if (team) await this.prisma.tickets.updateMany({ where: { id: rows[0].id }, data: { assigned_group_id: team.id } });
+        if (newTags.length && this.tagStore) await this.tagStore.setForTicket(rows[0].id, newTags).catch(() => undefined);
         await this.desk.onCreated(rows[0].id, { source, priorityGiven: (source === "ui" || source === "api") && (dto as any).priority !== undefined, assigneeGiven: !!(dto as any).assigneeUserId, actorUserId: req?.user?.id ? String(req.user.id) : null, acknowledged: source === "ui" });
+        if (team && this.teams) await this.teams.notifyAssigned({ ticketId: rows[0].id, orgId, groupId: team.id, actorUserId: req?.user?.id ? String(req.user.id) : null, actor: getActorFromReq(req) });
         void this.webhooks.emitTicket("ticket.created", rows[0].id, {}, orgId);
         fireWorkflow({ trigger: "ticket.created", ticketId: rows[0].id, source });
         return rows[0].id;
@@ -624,7 +664,7 @@ export class TicketsService {
     ticketId: string,
     actor: string,
     changes: {
-      field: "status" | "priority" | "assignee" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | `custom:${string}`;
+      field: "status" | "priority" | "assignee" | "team" | "tags" | "title" | "dueAt" | "collaborators" | "requester" | "queue" | `custom:${string}`;
       from: string | null;
       to: string | null;
     }[]
@@ -692,6 +732,13 @@ export class TicketsService {
         if (!person) throw new BadRequestException("That person does not exist.");
       }
       data.assignee_user_id = who;
+    }
+
+    // The team: set apart from the person. Handing a ticket to a team leaves its person as it is unless the same edit changes the person.
+    if ((dto as any).assignedGroupId !== undefined) {
+      const team = this.teams ? await this.teams.check(before.orgId, (dto as any).assignedGroupId) : null;
+      if ((dto as any).assignedGroupId && !team) throw new BadRequestException("That group does not exist.");
+      data.assigned_group_id = team?.id ?? null;
     }
 
     // A queue picked by hand. A ticket nobody has yet goes to the queue's own pick (its person, or the next in turn).
@@ -775,6 +822,15 @@ export class TicketsService {
 
     if (deviceToLink.length) await linkTicketDevices(this.prisma, id, deviceToLink, actor);
 
+    // Tags: the list sent replaces the ticket's tags.
+    let tagChange: { before: string[]; after: string[] } | null = null;
+    if ((dto as any).tags !== undefined && this.tagStore) {
+      tagChange = await this.tagStore.setForTicket(id, (dto as any).tags);
+      const sameTags = (a: string[], b: string[]) => a.length === b.length && a.every((t) => b.some((x) => x.toLowerCase() === t.toLowerCase()));
+      if (sameTags(tagChange.before, tagChange.after)) tagChange = null;
+      else data.updated_at = new Date();
+    }
+
     if (Object.keys(data).length === 0) return true;
 
     data.updated_at = new Date();
@@ -800,6 +856,12 @@ export class TicketsService {
       const beforeAssignee = before.row.assignee_user_id ?? "";
       const afterAssignee = after.row.assignee_user_id ?? "";
       if (beforeAssignee !== afterAssignee) changes.push({ field: "assignee", from: beforeAssignee || null, to: afterAssignee || null });
+
+      if ((before.row.assigned_group_id ?? null) !== (after.row.assigned_group_id ?? null)) {
+        const names = await (this.teams?.namesOf([before.row.assigned_group_id, after.row.assigned_group_id]) ?? Promise.resolve(new Map<string, { name: string }>()));
+        changes.push({ field: "team", from: before.row.assigned_group_id ? names.get(before.row.assigned_group_id)?.name ?? null : null, to: after.row.assigned_group_id ? names.get(after.row.assigned_group_id)?.name ?? null : null });
+      }
+      if (tagChange) changes.push({ field: "tags", from: tagChange.before.join(", ") || null, to: tagChange.after.join(", ") || null });
 
       if (before.row.queue_id !== after.row.queue_id) {
         const names = await this.queueNames([before.row.queue_id, after.row.queue_id]);
@@ -839,6 +901,11 @@ export class TicketsService {
         if (to === "resolved" || to === "closed") await this.ticketMail.fire(to, id, { actor });
       }
       if (data.assignee_user_id && data.assignee_user_id !== before.row.assignee_user_id) await this.ticketMail.fire("assigned", id, { actor, actorUserId: req?.user?.id ? String(req.user.id) : null });
+    }
+
+    // A ticket handed to a team: its people are told, as Administration > Ticket emails says.
+    if (data.assigned_group_id && data.assigned_group_id !== before.row.assigned_group_id && this.teams && before.orgId) {
+      await this.teams.notifyAssigned({ ticketId: id, orgId: before.orgId, groupId: String(data.assigned_group_id), actorUserId: req?.user?.id ? String(req.user.id) : null, actor });
     }
 
     // The SLA clocks follow status, priority, queue and customer. A technician taking the ticket out of "open" counts as the first response.

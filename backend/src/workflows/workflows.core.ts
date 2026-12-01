@@ -10,7 +10,7 @@ export type Action =
     | { type: "notify"; subject: string; message: string }
     | { type: "run_script"; scriptId: string }
     | { type: "set_priority"; priority: "low" | "medium" | "high" | "urgent" }
-    | { type: "assign"; userId: string };
+    | { type: "assign"; userId?: string; /** Hand the ticket to a team (a user group) instead of, or as well as, a person. */ groupId?: string };
 export type Facts = Record<string, string>;
 
 export const MAX_CONDITIONS = 5;
@@ -117,9 +117,10 @@ export function validateRule(input: RuleInput): { rule?: CleanRule; errors: stri
             if (!PRIORITIES.includes(priority)) { errors.push("The priority must be low, medium, high or urgent."); continue; }
             actions.push({ type, priority });
         } else if (type === "assign") {
-            const userId = str(a?.userId, 60);
-            if (!/^[0-9a-f-]{36}$/i.test(userId)) { errors.push("Choose the technician to assign the ticket to."); continue; }
-            actions.push({ type, userId });
+            const userId = str(a?.userId, 60), groupId = str(a?.groupId, 60);
+            if (!userId && !groupId) { errors.push("Choose the technician or team to assign the ticket to."); continue; }
+            if ((userId && !/^[0-9a-f-]{36}$/i.test(userId)) || (groupId && !/^[0-9a-f-]{36}$/i.test(groupId))) { errors.push("Choose the technician or team to assign the ticket to."); continue; }
+            actions.push({ type, ...(userId ? { userId } : {}), ...(groupId ? { groupId } : {}) });
         } else if (type === "notify") {
             const subject = str(a?.subject, 200), message = str(a?.message, 2000);
             if (!subject) { errors.push("The notice needs a subject."); continue; }

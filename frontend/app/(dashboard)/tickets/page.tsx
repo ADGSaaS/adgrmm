@@ -26,6 +26,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { QueueSelect, SlaNotices, useServiceDeskFilters } from "@/components/tickets/service-desk-bits";
 import DeviceSearchPicker, { type PickedDevice } from "@/components/tickets/device-search-picker";
 import ContactPicker, { type TicketContact } from "@/components/tickets/contact-picker";
+import { AssignSelect, TagEditor, assignPatchFor, useTagCatalog, useTeams, usePeople } from "@/components/tickets/team-bits";
 import { TicketFieldInputs, fieldProblems, useTicketFieldDefs, valuesFromSaved, valuesToBody, type FieldValues } from "@/components/tickets/ticket-custom-fields";
 
 const API = process.env.NEXT_PUBLIC_API_BASE || "";
@@ -72,6 +73,30 @@ export default function TicketsPage() {
   // Queue, whose tickets and SLA state: asked of the server, which counts them and looks through all tickets.
   const sd = useServiceDeskFilters();
   const [ntQueue, setNtQueue] = React.useState("");
+  // Teams (user groups), tags and the person's own "My tickets includes my groups" choice.
+  const teamHook = useTeams();
+  const teamList = teamHook.teams;
+  const reloadTeams = teamHook.reload;
+  const people = usePeople();
+  const tagCatalog = useTagCatalog();
+  const [ntAssign, setNtAssign] = React.useState("");
+  const [ntTags, setNtTags] = React.useState<string[]>([]);
+  const [includeGroups, setIncludeGroups] = React.useState(false);
+  React.useEffect(() => {
+    jfetch<{ mineIncludesGroups: boolean }>("/api/ticket-prefs").then((r) => setIncludeGroups(r.mineIncludesGroups === true)).catch(() => undefined);
+  }, []);
+  const changeIncludeGroups = React.useCallback(async (on: boolean) => {
+    setIncludeGroups(on);
+    try {
+      await jfetch("/api/ticket-prefs", { method: "PUT", body: { mineIncludesGroups: on } });
+      setReloadTick((n) => n + 1);
+      sd.reloadCounts();
+    } catch (e) {
+      setIncludeGroups(!on);
+      toast({ title: "That choice was not saved", description: messageOf(e), variant: "destructive" });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const fq = filtersToQuery(flt, sd.view);
   const relQuery = (sd.qs ? `&${sd.qs}` : "") + (fq ? `&${fq}` : "") + (deviceFilter ? `&deviceId=${encodeURIComponent(deviceFilter.id)}` : "") + (contactFilter ? `&contactId=${encodeURIComponent(contactFilter.id)}` : "");
   const fieldDefs = useTicketFieldDefs();
@@ -116,7 +141,7 @@ export default function TicketsPage() {
     if (defaultApplied.current || !savedViews.loaded) return;
     defaultApplied.current = true;
     const sp = new URLSearchParams(window.location.search);
-    if (["deviceId", "contactId", "new", "view", "sla"].some((k) => sp.has(k))) return;
+    if (["deviceId", "contactId", "new", "view", "sla", "tag"].some((k) => sp.has(k))) return;
     const def = savedViews.views.find((v) => v.id === savedViews.defaultId);
     if (def) applyView({ id: def.id, name: def.name, filters: def.filters });
   }, [savedViews.loaded, savedViews.views, savedViews.defaultId, applyView]);
@@ -133,6 +158,11 @@ export default function TicketsPage() {
     if (!sp) return;
     const dev = sp.get("deviceId");
     const con = sp.get("contactId");
+    const tag = sp.get("tag");
+    if (tag && sp.get("new") !== "1") {
+      setFlt((f) => ({ ...f, tags: tag.slice(0, 60) }));
+      setPanelOpen(true);
+    }
     if (sp.get("new") === "1") {
       const name = sp.get("deviceName") || "";
       const customer = sp.get("customerName") || "";
@@ -266,17 +296,19 @@ export default function TicketsPage() {
 
   /** Priority or assignee changed from a row: the list shows it at once, and goes back to what it was when the server refuses. */
   const inlineEdit = React.useCallback(async (t: Ticket, patch: InlinePatch) => {
-    const before = { priority: t.priority, assigneeUserId: t.assigneeUserId ?? null };
-    const apply = (v: { priority?: string | null; assigneeUserId?: string | null }) =>
-      setAll((cur) => cur.map((x) => (x.id === t.id ? { ...x, ...(v.priority !== undefined ? { priority: v.priority } : {}), ...(v.assigneeUserId !== undefined ? { assigneeUserId: v.assigneeUserId, assignedTo: null } : {}) } : x)));
+    const before = { priority: t.priority, assigneeUserId: t.assigneeUserId ?? null, assignedGroupId: t.assignedGroupId ?? null, assignedGroupName: t.assignedGroupName ?? null, assignedGroupColor: t.assignedGroupColor ?? null };
+    const teamOf = (id: string | null | undefined) => (id ? teamList.find((g) => g.id === id) : undefined);
+    const apply = (v: { priority?: string | null; assigneeUserId?: string | null; assignedGroupId?: string | null; assignedGroupName?: string | null; assignedGroupColor?: string | null }) =>
+      setAll((cur) => cur.map((x) => (x.id === t.id ? { ...x, ...(v.priority !== undefined ? { priority: v.priority } : {}), ...(v.assigneeUserId !== undefined ? { assigneeUserId: v.assigneeUserId, assignedTo: null } : {}), ...(v.assignedGroupId !== undefined ? { assignedGroupId: v.assignedGroupId, assignedGroupName: v.assignedGroupName ?? teamOf(v.assignedGroupId)?.name ?? null, assignedGroupColor: v.assignedGroupColor ?? teamOf(v.assignedGroupId)?.color ?? null } : {}) } : x)));
     apply(patch);
     try {
       await jfetch(`/api/tickets/${encodeURIComponent(t.id)}`, { method: "PATCH", body: patch });
+      if (patch.assignedGroupId !== undefined) void reloadTeams();
     } catch (e) {
-      apply({ ...(patch.priority !== undefined ? { priority: before.priority } : {}), ...(patch.assigneeUserId !== undefined ? { assigneeUserId: before.assigneeUserId } : {}) });
+      apply({ ...(patch.priority !== undefined ? { priority: before.priority } : {}), ...(patch.assigneeUserId !== undefined ? { assigneeUserId: before.assigneeUserId } : {}), ...(patch.assignedGroupId !== undefined ? { assignedGroupId: before.assignedGroupId, assignedGroupName: before.assignedGroupName, assignedGroupColor: before.assignedGroupColor } : {}) });
       toast({ title: "The ticket was not changed", description: messageOf(e), variant: "destructive" });
     }
-  }, []);
+  }, [teamList, reloadTeams]);
   const reloadList = React.useCallback(() => setReloadTick((n) => n + 1), []);
 
   const btnBase =
@@ -295,7 +327,7 @@ export default function TicketsPage() {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: ntTitle.trim(), description: ntDesc, ...(ntTemplate ? { templateId: ntTemplate } : {}), ...(ntClient ? { clientId: ntClient } : {}), ...(ntQueue ? { queueId: ntQueue } : {}), ...(ntContact ? { requesterCustomerContactId: ntContact.id } : {}), ...(ntDevices.length ? { deviceId: ntDevices[0].id, ...(ntDevices.length > 1 ? { deviceIds: ntDevices.slice(1).map((d) => d.id) } : {}) } : {}), ...(fieldDefs.length ? { customFields: valuesToBody(fieldDefs, ntFields) } : {}) }),
+        body: JSON.stringify({ title: ntTitle.trim(), description: ntDesc, ...(ntTemplate ? { templateId: ntTemplate } : {}), ...(ntClient ? { clientId: ntClient } : {}), ...(ntQueue ? { queueId: ntQueue } : {}), ...(ntAssign ? assignPatchFor(ntAssign) : {}), ...(ntTags.length ? { tags: ntTags } : {}), ...(ntContact ? { requesterCustomerContactId: ntContact.id } : {}), ...(ntDevices.length ? { deviceId: ntDevices[0].id, ...(ntDevices.length > 1 ? { deviceIds: ntDevices.slice(1).map((d) => d.id) } : {}) } : {}), ...(fieldDefs.length ? { customFields: valuesToBody(fieldDefs, ntFields) } : {}) }),
       });
       if (!res.ok) {
         let text = `Create failed (${res.status})`;
@@ -314,6 +346,8 @@ export default function TicketsPage() {
       setNtDesc("");
       setNtClient("");
       setNtQueue("");
+      setNtAssign("");
+      setNtTags([]);
       setNtContact(null);
       setNtDevices([]);
       setNtFields({});
@@ -398,6 +432,19 @@ export default function TicketsPage() {
         right={
           <>
             {sd.controls}
+            {teamHook.teams.length > 0 ? (
+              <FilterSelect
+                label="Filter by team"
+                value={flt.group || "any"}
+                onChange={(v) => { setFlt((f) => ({ ...f, group: v === "any" ? "" : v })); setActiveView(null); }}
+                options={[
+                  { value: "any", label: "Any team" },
+                  { value: "mine", label: `My groups${sd.counts?.myGroups ? ` (${sd.counts.myGroups})` : ""}` },
+                  ...teamHook.teams.map((g) => ({ value: g.id, label: `${g.name} (${g.open})` })),
+                  { value: "none", label: "No team" },
+                ]}
+              />
+            ) : null}
             <Button type="button" variant={deviceFilter ? "secondary" : "outline"} className="h-9" onClick={() => setDevFilterOpen(true)} title="Show only the tickets that have a device on them">
               {deviceFilter ? `Device: ${deviceFilter.name}` : "Device"}
             </Button>
@@ -450,7 +497,7 @@ export default function TicketsPage() {
         }
       />
 
-      {panelOpen ? <TicketFilterPanel filters={flt} onChange={(f) => { setFlt(f); setActiveView(null); }} whose={sd.view} /> : null}
+      {panelOpen ? <TicketFilterPanel filters={flt} onChange={(f) => { setFlt(f); setActiveView(null); }} whose={sd.view} includeGroups={includeGroups} onIncludeGroups={(on) => void changeIncludeGroups(on)} /> : null}
       {activeView ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Showing the view</span>
@@ -555,6 +602,14 @@ export default function TicketsPage() {
             )}
           </div>
           <QueueSelect value={ntQueue} onChange={setNtQueue} queues={sd.queues} />
+          <div className="grid gap-1">
+            <span className="text-xs text-muted-foreground">Assign to (a person, or a group so its members can pick it up)</span>
+            <AssignSelect label="Assign to" value={ntAssign} people={people} teams={teamHook.teams} onPick={(p) => setNtAssign(p.assigneeUserId ? `u:${p.assigneeUserId}` : p.assignedGroupId ? `g:${p.assignedGroupId}` : "")} className="h-10 rounded-md border border-input bg-background px-3 text-sm" />
+          </div>
+          <div className="grid gap-1">
+            <span className="text-xs text-muted-foreground">Tags</span>
+            <TagEditor idPrefix="nt-tags" value={ntTags} onChange={setNtTags} catalog={tagCatalog} />
+          </div>
           <Textarea
             value={ntDesc}
             onChange={(e) => setNtDesc(e.target.value)}

@@ -10,13 +10,17 @@ export type TicketFilters = {
     clientId: string;
     /** Comma separated. */
     tags: string;
+    /** "any" (default): a ticket with one of the tags; "all": with every one. */
+    tagMatch: "any" | "all";
+    /** The team: "" (any), "mine" (any group the person is in), "none", or a group's id. With the Unassigned tab it is "waiting in that team". */
+    group: string;
     createdFrom: string;
     createdTo: string;
     dateField: "created" | "updated";
     escalated: boolean;
 };
 
-export const EMPTY_FILTERS: TicketFilters = { statuses: [], priorities: [], assignee: "", clientId: "", tags: "", createdFrom: "", createdTo: "", dateField: "created", escalated: false };
+export const EMPTY_FILTERS: TicketFilters = { statuses: [], priorities: [], assignee: "", clientId: "", tags: "", tagMatch: "any", group: "", createdFrom: "", createdTo: "", dateField: "created", escalated: false };
 
 export const STATUS_CHOICES = [
     { value: "open", label: "Open" },
@@ -39,6 +43,9 @@ export type ViewFilters = {
     assignee?: string;
     clientId?: string;
     tags?: string[];
+    tagMatch?: "any" | "all";
+    /** "mine", "none" or a group's id. */
+    group?: string;
     queueId?: string;
     createdFrom?: string;
     createdTo?: string;
@@ -61,12 +68,14 @@ export function filtersToQuery(f: TicketFilters, whoseTickets: string): string {
     if (f.createdTo) p.set("createdTo", f.createdTo);
     if ((f.createdFrom || f.createdTo) && f.dateField === "updated") p.set("dateField", "updated");
     if (f.escalated) p.set("escalated", "1");
+    if (f.group) p.set("group", f.group);
+    if (f.tags.trim() && f.tagMatch === "all") p.set("tagMatch", "all");
     return p.toString();
 }
 
 /** How many filters are narrowing the list (not counting the Whose tickets tabs, queue and SLA, which show themselves). */
 export function activeFilterCount(f: TicketFilters): number {
-    return (f.statuses.length ? 1 : 0) + (f.priorities.length ? 1 : 0) + (f.assignee ? 1 : 0) + (f.clientId ? 1 : 0) + (f.tags.trim() ? 1 : 0) + (f.createdFrom || f.createdTo ? 1 : 0) + (f.escalated ? 1 : 0);
+    return (f.statuses.length ? 1 : 0) + (f.priorities.length ? 1 : 0) + (f.assignee ? 1 : 0) + (f.clientId ? 1 : 0) + (f.tags.trim() ? 1 : 0) + (f.createdFrom || f.createdTo ? 1 : 0) + (f.escalated ? 1 : 0) + (f.group ? 1 : 0);
 }
 
 export function viewToFilters(v: ViewFilters): TicketFilters {
@@ -76,6 +85,8 @@ export function viewToFilters(v: ViewFilters): TicketFilters {
         assignee: v.assignee && v.assignee !== "me" && v.assignee !== "unassigned" ? v.assignee : "",
         clientId: v.clientId ?? "",
         tags: (v.tags ?? []).join(", "),
+        tagMatch: v.tagMatch === "all" ? "all" : "any",
+        group: v.group ?? "",
         createdFrom: v.createdFrom ?? "",
         createdTo: v.createdTo ?? "",
         dateField: v.dateField === "updated" ? "updated" : "created",
@@ -92,6 +103,8 @@ export function filtersToView(f: TicketFilters, extra: { whose: string; queue: s
     if (f.clientId) out.clientId = f.clientId;
     const tags = f.tags.split(",").map((t) => t.trim()).filter(Boolean);
     if (tags.length) out.tags = tags;
+    if (tags.length && f.tagMatch === "all") out.tagMatch = "all";
+    if (f.group) out.group = f.group;
     if (extra.queue && extra.queue !== "all") out.queueId = extra.queue;
     if (f.createdFrom) out.createdFrom = f.createdFrom;
     if (f.createdTo) out.createdTo = f.createdTo;

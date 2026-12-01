@@ -70,6 +70,7 @@ export const TICKET_VARS: TemplateVariable[] = [
     { name: "requester", description: "The person who asked for help (can be empty)", sample: "Jordan Lee" },
     { name: "customer", description: "The customer (can be empty)", sample: "Contoso Legal" },
     { name: "technician", description: "The technician the ticket is assigned to (can be empty)", sample: "Sam Rivera" },
+    { name: "team", description: "The team (user group) the ticket is assigned to (can be empty)", sample: "Design Technology" },
     { name: "message", description: "The text of the technician's reply (only for the reply email)", sample: "We replaced the toner and the printer is back online." },
     { name: "actor", description: "Who wrote the reply or made the change", sample: "Sam Rivera" },
     { name: "ticket_link_line", description: "\"Open the ticket: \" and its address in the console, or nothing", sample: "Open the ticket: https://console.example.com/tickets/7f3a" },
@@ -77,7 +78,7 @@ export const TICKET_VARS: TemplateVariable[] = [
 ];
 
 /** The keys of the ticket emails; Administration > Ticket emails offers these for every event. */
-export const TICKET_EMAIL_KEYS = ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned"];
+export const TICKET_EMAIL_KEYS = ["ticket_received", "ticket_reply", "ticket_resolved", "ticket_closed", "ticket_assigned", "ticket_group_assigned"];
 
 export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
     {
@@ -340,6 +341,28 @@ export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
             "Asked by: {{requester}}",
             "Priority: {{ticket_priority}}",
             "",
+            "{{ticket_link_line}}",
+        ].join("\n"),
+    },
+    {
+        key: "ticket_group_assigned",
+        label: "Ticket assigned to a team (its members)",
+        description: "Sent to every member of a team (user group) when a ticket is handed to it, when the Ticket assigned to a team email is switched on in Administration > Ticket emails (off unless you choose Email all members).",
+        purpose: "tickets",
+        area: "tickets",
+        recipient: "Each member of the team the ticket is handed to",
+        required: [],
+        variables: TICKET_VARS,
+        subject: "Ticket #{{ticket_number}} is waiting for {{team}}: {{ticket_subject}}",
+        body: [
+            "Hello {{name}},",
+            "",
+            "Ticket #{{ticket_number}} was assigned to your team, {{team}}: {{ticket_subject}}",
+            "Customer: {{customer}}",
+            "Asked by: {{requester}}",
+            "Priority: {{ticket_priority}}",
+            "",
+            "Nobody has picked it up yet. Open it and choose Assign to me to take it.",
             "{{ticket_link_line}}",
         ].join("\n"),
     },
