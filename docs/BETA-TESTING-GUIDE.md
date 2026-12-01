@@ -993,6 +993,18 @@ Steps:
 Expected result: "Test provider" reports success. The sign-in button appears, the provider asks you to sign in, and you return to the console signed in with the chosen role. A user from a disallowed domain is refused with a clear message.
 Report if: Test provider fails with a valid setup; you return to an error page or loop back to sign-in; the wrong role is assigned; a disallowed domain gets in. Copy the exact error text.
 
+### 2.6a Single sign-on: sessions follow the identity provider
+Needs: The setup from 2.6 working, an Owner login, and rights to revoke sessions for the test user in Entra. Full steps and what is unproven: docs/changes/ssosession.md. Never tried against a real provider.
+Steps:
+1. In Administration > Access Management > SSO, under Sessions, tick "Keep sessions in step with the identity provider", set "Check every" to 5 minutes and save.
+2. Sign the test user out and sign in again with the SSO button (only a new sign-in gets a refresh token).
+3. In Session Mgmt check the test user's session shows "Single sign-on" and when it was last checked.
+4. In the Entra admin center open the test user and press Revoke sessions.
+5. Wait up to 5 minutes, then click anything as the test user.
+6. In the Audit log find auth.sso.session_ended.
+Expected result: The test user is taken to the sign-in page with "Your organisation's sign-in session ended. Please sign in again." and the audit entry says "IdP session ended" with an AADSTS code. A user who signs in with a password is never affected.
+Report if: The session is not ended after revoking; it ends without revoking; the message is missing; the sign-in loops; the audit entry has no reason. Copy the AADSTS code and how long it took.
+
 ### 2.7 Admin view of sessions
 Needs: A browser, an Owner login, and at least two staff accounts that are signed in (use a private window or a second browser for the second one).
 Steps:
