@@ -19,8 +19,35 @@ internal sealed record TrayStatus(
     string? DeviceName, string? Customer, string? Site, string? AgentVersion, DateTimeOffset? LastCheckIn, int OpenAlerts,
     IReadOnlyList<TrayStatus.HelpRequest> Requests, int Unread,
     string? Provider = null, string? Hours = null, string? Website = null, string? Contact = null, string? AfterHoursPhone = null, string? Notice = null,
-    IReadOnlyList<TrayStatus.TicketItem>? Tickets = null, int UnreadTickets = 0)
+    IReadOnlyList<TrayStatus.TicketItem>? Tickets = null, int UnreadTickets = 0, TrayStatus.AgentLink? Link = null)
 {
+    /// <summary>What the agent itself knows about its link to support: ages in seconds on its own clock, so this computer's date does not matter.</summary>
+    public sealed record AgentLink(int Failures, long? LastOkAgoSec, long? LastErrorAgoSec, string? LastError, string? LastErrorKind, int? NextRetryInSec)
+    {
+        public static AgentLink? Parse(JsonElement? body)
+        {
+            if (body is not { ValueKind: JsonValueKind.Object } b || !b.TryGetProperty("agentLink", out var l) || l.ValueKind != JsonValueKind.Object) return null;
+            long? L(string n) => l.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt64(out var x) ? x : null;
+            string? S(string n) => l.TryGetProperty(n, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+            return new AgentLink((int)(L("failures") ?? 0), L("lastOkAgoSec"), L("lastErrorAgoSec"), S("lastError"), S("lastErrorKind"), (int?)L("nextRetryInSec"));
+        }
+    }
+
+    /// <summary>How long ago, in words a person reads at a glance.</summary>
+    public static string Ago(TimeSpan t) =>
+        t.TotalSeconds < 90 ? "a moment ago" : t.TotalMinutes < 90 ? $"{(int)Math.Round(t.TotalMinutes)} minutes ago" : t.TotalHours < 48 ? $"{(int)Math.Round(t.TotalHours)} hours ago" : $"{(int)t.TotalDays} days ago";
+
+    /// <summary>The "Connected to support" line, and whether it is good. The agent's own record of its last success wins over the server's: it is the one that is true now.</summary>
+    public (string Text, bool Good) Connection(DateTimeOffset now)
+    {
+        TimeSpan? ago = Link?.LastOkAgoSec is long s ? TimeSpan.FromSeconds(Math.Max(0, s)) : LastCheckIn is null ? null : now - LastCheckIn;
+        if (ago is TimeSpan a && a < TimeSpan.FromMinutes(15) && (Link?.Failures ?? 0) == 0) return ("Yes (checked in " + (a.TotalSeconds < 90 ? "a moment ago" : Ago(a)) + ")", true);
+        var text = ago is null ? "Not yet" : "Last checked in " + Ago(ago.Value);
+        if (Link is { Failures: > 0, LastError: { Length: > 0 } err })
+            text += $". Problem: {err}" + (Link.NextRetryInSec is int r ? $" (trying again in {(r < 90 ? r + " seconds" : (r / 60) + " minutes")})" : "");
+        return (text, false);
+    }
+
     public sealed record HelpRequest(int Number, string Status, DateTimeOffset CreatedAt);
     public sealed record TicketItem(int Number, string Subject, string Status, DateTimeOffset UpdatedAt, bool Unread, string? LastSender, string? LastText, string? AutoRepair = null);
 
@@ -48,7 +75,7 @@ internal sealed record TrayStatus(
         DateTimeOffset? last = DateTimeOffset.TryParse(S(device, "lastCheckInAt"), out var lc) ? lc : null;
         return new TrayStatus(B("enabled", false), B("helpEnabled", true), B("chatEnabled", true), S(b, "greeting"), S(support, "phone"), S(support, "email"),
             S(device, "name"), S(device, "customer"), S(device, "site"), S(device, "agentVersion"), last, I("openAlerts"), reqs, I("unreadMessages"),
-            S(support, "provider"), S(support, "hours"), S(support, "website"), S(support, "contact"), S(support, "afterHoursPhone"), S(support, "notice"), tix, I("unreadTickets"));
+            S(support, "provider"), S(support, "hours"), S(support, "website"), S(support, "contact"), S(support, "afterHoursPhone"), S(support, "notice"), tix, I("unreadTickets"), AgentLink.Parse(body));
     }
 }
 
@@ -229,8 +256,9 @@ internal sealed class TrayContext : ApplicationContext
             var s = r.Ok ? TrayStatus.Parse(r.Body) : null;
             if (s is null)
             {
-                // the agent is stopped, updating or the server cannot be reached: keep what is shown, say so in the tooltip
-                if (_shown) _icon.Text = "ADG RMM support (not connected)";
+                // the agent is stopped, updating or the server cannot be reached: keep what is shown, say so in the tooltip, with the reason when the agent gave one
+                var link = TrayStatus.AgentLink.Parse(r.Body);
+                if (_shown) _icon.Text = Truncate(link is { LastError.Length: > 0 } ? "ADG RMM support (not connected): " + link.LastError : "ADG RMM support (not connected)", 63);
                 return;
             }
             if (!s.Enabled)
@@ -282,7 +310,7 @@ internal sealed class TrayContext : ApplicationContext
             MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2);
         if (ok != DialogResult.Yes) return;
         var r = await _client.CallAsync(new(TrayProtocol.OpRestart, null, null, false, null));
-        _icon.ShowBalloonTip(5000, "ADG RMM agent", r.Ok ? "Restarting. It will be back in a moment." : (r.Error ?? "It could not be restarted."), r.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+        _icon.ShowBalloonTip(5000, "ADG RMM agent", r.Ok ? "Restarting. It will be back in a moment." : r.Status == 0 ? "The agent does not answer, so it cannot be restarted from here. Ask your administrator to restart the \"ADG RMM Agent\" service." : (r.Error ?? "It could not be restarted."), r.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
 
     private void ShowHelp()

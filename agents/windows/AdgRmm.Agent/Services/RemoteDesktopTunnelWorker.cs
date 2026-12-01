@@ -60,6 +60,7 @@ public sealed class RemoteDesktopTunnelWorker : BackgroundService
             }
 
             using var ws = new ClientWebSocket();
+            AdgRmm.Agent.Shared.AgentRecon.KeepAlive(ws.Options);
             ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
 
             _linkedCts?.Dispose();

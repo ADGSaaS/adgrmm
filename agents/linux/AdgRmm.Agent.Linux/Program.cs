@@ -71,7 +71,14 @@ using var onTerm = PosixSignalRegistration.Create(PosixSignal.SIGTERM, ctx => { 
 using var onInt = PosixSignalRegistration.Create(PosixSignal.SIGINT, ctx => { ctx.Cancel = true; stopping.Cancel(); });
 var stop = stopping.Token;
 
-using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+// A connection that died silently (a VM that was paused or deallocated, a NAT that forgot it) is never reused: pooled connections are
+// retired after a minute idle and five minutes in all.
+using var http = new HttpClient(new SocketsHttpHandler
+{
+    PooledConnectionIdleTimeout = TimeSpan.FromMinutes(1),
+    PooledConnectionLifetime = TimeSpan.FromMinutes(5),
+    ConnectTimeout = TimeSpan.FromSeconds(15),
+}) { Timeout = TimeSpan.FromSeconds(30) };
 
 try
 {
@@ -228,6 +235,9 @@ async Task HeartbeatLoop(AgentConfig cfg)
     Dictionary<string, object?>? facts = null;
     var factsAt = DateTime.MinValue;
     var lastError = "";
+    var failures = 0;
+    var rng = new Random();
+    var delay = heartbeat;
 
     while (!stop.IsCancellationRequested)
     {
@@ -257,16 +267,28 @@ async Task HeartbeatLoop(AgentConfig cfg)
             }, options: jsonOut);
 
             using var resp = await http.SendAsync(req, stop);
-            resp.EnsureSuccessStatusCode();
+            if (!resp.IsSuccessStatusCode)
+            {
+                var text = "";
+                try { text = await resp.Content.ReadAsStringAsync(stop); } catch { /* the status is what matters */ }
+                throw new HttpRequestException(AdgRmm.Agent.Shared.AgentRecon.Classify(null, (int)resp.StatusCode, text).Text);
+            }
+            if (failures > 0) Log($"HEARTBEAT_RECOVERED: the server answered again after {failures} failed heartbeats.");
+            failures = 0;
             lastError = "";
+            delay = AdgRmm.Agent.Shared.AgentRecon.NextDelay(0, heartbeat, rng.NextDouble);
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !stop.IsCancellationRequested)
         {
-            if (ex.Message != lastError) Log($"Heartbeat failed: {ex.Message}");
-            lastError = ex.Message;
+            failures++;
+            var err = AdgRmm.Agent.Shared.AgentRecon.Classify(ex, null);
+            delay = AdgRmm.Agent.Shared.AgentRecon.NextDelay(failures, heartbeat, rng.NextDouble);
+            var text = ex is HttpRequestException { StatusCode: null, InnerException: null } ? ex.Message : err.Text;
+            if (text != lastError) Log($"HEARTBEAT_RETRY: heartbeat failed ({failures} in a row): {text}. Trying again in {(int)delay.TotalSeconds}s.");
+            lastError = text;
         }
 
-        await Pause(heartbeat);
+        await Pause(delay);
     }
 }
 

@@ -32,6 +32,15 @@ public sealed class AgentHealth
     [JsonPropertyName("lastError")] public string? LastError { get; set; }
     [JsonPropertyName("serviceUptimeSec")] public long ServiceUptimeSec { get; set; }
     [JsonPropertyName("beats")] public long Beats { get; set; }
+    /// <summary>What kind of failure the last one was (dns, connect, timeout, tls, unauthorized, forbidden, rejected, servererror ...), or null.</summary>
+    [JsonPropertyName("lastErrorKind")] public string? LastErrorKind { get; set; }
+    /// <summary>Set on the first beat that gets through after failures: how long the outage lasted (seconds, on the monotonic clock) and how many beats failed.</summary>
+    [JsonPropertyName("outageSec")] public int? OutageSec { get; set; }
+    [JsonPropertyName("outageFailures")] public int? OutageFailures { get; set; }
+    /// <summary>This beat was sent without the device facts because the full report kept failing.</summary>
+    [JsonPropertyName("degraded")] public bool Degraded { get; set; }
+    /// <summary>The agent's own clock when it sent this, so the server can see a clock that is off (certificate and timing problems follow from it).</summary>
+    [JsonPropertyName("localUtc")] public string? LocalUtc { get; set; }
 }
 
 public static class AgentLiveness
@@ -87,7 +96,13 @@ public static class AgentLiveness
     public sealed class BeatStats
     {
         private readonly DateTimeOffset _started;
-        public BeatStats(DateTimeOffset started) { _started = started; }
+        private readonly Func<long> _monoMs;
+        private long? _lastEndedMs;
+        public BeatStats(DateTimeOffset started, Func<long>? monoMs = null)
+        {
+            _started = started;
+            _monoMs = monoMs ?? (() => System.Diagnostics.Stopwatch.GetTimestamp() * 1000L / System.Diagnostics.Stopwatch.Frequency);
+        }
         public long Beats { get; private set; }
         public int ConsecutiveFailures { get; private set; }
         public DateTimeOffset? LastOkAt { get; private set; }
@@ -103,10 +118,18 @@ public static class AgentLiveness
             return late > TimeSpan.Zero ? (int)late.TotalSeconds : 0;
         }
 
-        public void Ok(DateTimeOffset now) { Beats++; ConsecutiveFailures = 0; LastOkAt = now; _lastBeatEnded = now; }
+        /// <summary>Like <see cref="Late"/> but measured on the monotonic clock, so a wall clock that jumps (a resumed VM, a time sync) cannot fake or hide lateness.</summary>
+        public int LateMono(TimeSpan interval)
+        {
+            if (_lastEndedMs is null) return 0;
+            var late = _monoMs() - _lastEndedMs.Value - (long)interval.TotalMilliseconds;
+            return late > 0 ? (int)Math.Min(int.MaxValue, late / 1000) : 0;
+        }
+
+        public void Ok(DateTimeOffset now) { Beats++; ConsecutiveFailures = 0; LastOkAt = now; _lastBeatEnded = now; _lastEndedMs = _monoMs(); }
         public void Failed(DateTimeOffset now, string message)
         {
-            Beats++; ConsecutiveFailures++; LastErrorAt = now; _lastBeatEnded = now;
+            Beats++; ConsecutiveFailures++; LastErrorAt = now; _lastBeatEnded = now; _lastEndedMs = _monoMs();
             LastError = message.Length > 200 ? message[..200] : message;
         }
         public long UptimeSec(DateTimeOffset now) => (long)(now - _started).TotalSeconds;
