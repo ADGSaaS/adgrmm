@@ -182,6 +182,19 @@ const systemInfo = () => ({
     disk: DISKS,
     agents: { total: 24, online: 21, notSeenForADay: 3, packagesOnServer: { windows: { version: "1.3.46" }, linux: { version: "1.3.46" } } },
 });
+const updatesSample = () => ({
+    now: new Date().toISOString(), demo: true, current: { version: "0.3.0", official: true },
+    check: { enabled: true, settingOn: true, envOff: false, checkedAt: ago(3 * HOUR), ok: true, error: null, source: "GitHub (sample)", nextCheckAt: null },
+    latest: { version: "0.3.1", name: "ADG RMM 0.3.1", publishedAt: ago(2 * DAY), notes: "## What is new\n- Sample release notes for the demo.\n- Fixes and small improvements.", url: null },
+    updateAvailable: true,
+    helper: { installed: true, reason: "ok", helperVersion: 1, installCommand: "sudo bash /opt/adgrmm/current/install.sh updater" },
+    commands: { installHelper: "sudo bash /opt/adgrmm/current/install.sh updater", manualUpgrade: "sudo bash /opt/adgrmm/install.sh upgrade --version 0.3.1" },
+    canUpgrade: true,
+    settings: { autoUpgrade: false, autoScope: "patch", windowStartHour: 2, windowEndHour: 5, windowDays: [0, 1, 2, 3, 4, 5, 6], updatedAt: null, updatedBy: null },
+    server: { timeZone: "UTC", offsetMinutes: 0 },
+    upgrade: { state: "idle", phase: null, targetVersion: null, fromVersion: null, startedAt: null, finishedAt: null, message: null, rolledBack: null, logTail: [] },
+    history: [],
+});
 const systemHealth = () => ({
     overall: "ok", checkedAt: new Date().toISOString(),
     checks: [
@@ -434,6 +447,8 @@ export const ROUTES: Route[] = [
     { method: "GET", re: new RegExp(`^/api/admin/backups/restores/${ID}$`), reply: (_c, m) => json({ id: m[0].split("/").pop(), status: "completed", notes: "Sample restore test (demo).", error: null, restore_database: "demo_restore_scratch", verification: { mode: "isolated-verification", verified: true, productionDatabaseChanged: false, pgRestoreListValidated: true, pgRestoreCompleted: true, snapshotMigrationHistory: { count: MIGRATION_NAMES.length, exactMatch: true }, currentMigrationHistory: { count: MIGRATION_NAMES.length, exactMatch: true }, schema: { exactMatch: true }, application: { httpStatus: 200 } } }) },
     // System, health, migrations, secrets
     { method: "GET", re: /^\/api\/admin\/system$/, reply: () => json(systemInfo()) },
+    { method: "GET", re: /^\/api\/admin\/updates$/, reply: () => json(updatesSample()) },
+    { method: "GET", re: /^\/api\/admin\/updates\/banner$/, reply: () => json({ show: false, available: false, dismissed: false, upgrading: false, current: "0.3.0", latest: null, canUpgrade: false }) },
     { method: "GET", re: /^\/api\/admin\/system-health$/, reply: () => json(systemHealth()) },
     { method: "GET", re: /^\/api\/admin\/migrations$/, reply: () => json(migrations()) },
     { method: "GET", re: /^\/api\/admin\/secrets-status$/, reply: () => json(secretsStatus()) },

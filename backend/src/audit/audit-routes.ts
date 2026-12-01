@@ -383,6 +383,11 @@ const RULES: Record<string, AuditRule> = {
     "PUT /api/admin/email-frame": { action: "email_frame.update", category: "settings", fields: ["enabled", "accentColor", "logoUrl"] },
     "DELETE /api/admin/email-frame": { action: "email_frame.reset", category: "settings" },
     "POST /api/admin/email-frame/preview": { action: "email_frame.preview", category: "settings", skip: true },
+    // The update checker records its own, richer events (from and to version, kind, result).
+    "POST /api/admin/updates/upgrade": { action: "system.upgrade.request", category: "settings", skip: true },
+    "PUT /api/admin/updates/settings": { action: "system.update_settings.change", category: "settings", skip: true },
+    "POST /api/admin/updates/check": { action: "system.update.check", category: "settings", skip: true },
+    "POST /api/admin/updates/dismiss": { action: "system.update.dismiss", category: "settings", skip: true },
     "POST /api/admin/email-templates/:key/preview": { action: "email_template.preview", category: "settings", skip: true },
     "PUT /api/admin/ticket-emails/:event": { action: "ticket_email.update", category: "settings", targetType: "ticket_email", targetParam: "event", fields: ["scope", "enabled", "toRequester", "toAssignee", "templateKey"] },
     "DELETE /api/admin/ticket-emails/:event": { action: "ticket_email.reset", category: "settings", targetType: "ticket_email", targetParam: "event" },

@@ -14,6 +14,8 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY backend/ /app/
+# The release's version number, so the console can tell which version it is and offer an upgrade.
+COPY VERSION /app/VERSION
 COPY tools/ /opt/adg/tools/
 RUN mkdir -p /app/public/uploads /app/config /data/var /secrets \
  && chown -R node:node /app/public /app/config /data /secrets

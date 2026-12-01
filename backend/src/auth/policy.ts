@@ -345,6 +345,11 @@ export const PERMISSION_GROUPS = [
                 description: "Change critical trust, authentication, or database configuration. Requires strongest step-up authentication.",
             },
             {
+                key: "system.upgrade",
+                label: "Upgrade the server",
+                description: "Start an upgrade of ADG RMM to a newer official release from Administration > Updates, and set up automatic upgrades. The server takes a database backup, restarts for about a minute and goes back by itself if the new version does not start. Not granted to any role by default: Owner holds it, an administrator needs it granted explicitly.",
+            },
+            {
                 key: "integrations.manage",
                 label: "Manage integrations, including who owns assets",
                 description: "Switch the asset manager between the built-in one and an external one (Administration > Integrations), look at what the switch changes, and export the built-in assets. Switching turns off the built-in asset list, the agent sync and the expiry emails. Not granted to any role by default: Owner holds it, an administrator needs it granted explicitly.",
@@ -392,7 +397,7 @@ export const rolePermissions: Record<Role, Permission[]> = {
     admin: ALL_PERMISSIONS.filter(
         // Changing a device's registry, and promoting an agent build to every device, are granted to an administrator explicitly in the
         // Roles screen (Owner holds them by rule; the permission catalog is synced at server start, which is also when Owner gets a new one).
-        (permission) => permission !== "settings.environment.critical.write" && permission !== "devices.registry.write" && permission !== "devices.secrets.reveal" && permission !== "devices.secrets.manage" && permission !== "agents.release.manage" && permission !== "integrations.manage",
+        (permission) => permission !== "settings.environment.critical.write" && permission !== "devices.registry.write" && permission !== "devices.secrets.reveal" && permission !== "devices.secrets.manage" && permission !== "agents.release.manage" && permission !== "integrations.manage" && permission !== "system.upgrade",
     ),
     operator: [
         "admin.access",

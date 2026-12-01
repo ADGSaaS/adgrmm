@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import TopBar from "@/components/top-bar";
 import Sidebar from "@/components/sidebar";
 import { EntitlementsBanner } from "@/components/entitlements-bar";
+import { UpdateBanner } from "@/components/update-banner";
 
 /**
  * Dashboard area shell
@@ -65,6 +66,8 @@ function SidebarVisibility({ children }: { children: React.ReactNode }) {
             <section className="flex-1 min-w-0">
                 {/* Only when a hosted plan has limits: warns near a limit, and stays when one is reached */}
                 <EntitlementsBanner />
+                {/* Only for people who manage the system, and only while a newer stable release exists */}
+                <UpdateBanner />
                 {children}
             </section>
         </div>

@@ -1,0 +1,10 @@
+[Unit]
+Description=ADG RMM upgrade request (@PROJECT@)
+
+[Path]
+# The console (running unprivileged, or in a container) creates this file to ask for an upgrade. The helper deletes it as soon as it has read it.
+PathExists=@ADG_HOME@/data/updater/inbox/request.json
+Unit=adgrmm-updater@SUFFIX@.service
+
+[Install]
+WantedBy=multi-user.target

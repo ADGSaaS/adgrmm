@@ -10,6 +10,7 @@
  */
 
 import React, { useEffect, useRef, useState } from "react";
+import { UpdateDot } from "@/components/update-banner";
 import {
     Moon,
     Cloud,
@@ -613,8 +614,9 @@ export default function TopBar() {
                             title="Administration"
                             aria-label="Administration"
                         >
-                            <Link href="/administration">
+                            <Link href="/administration" className="relative">
                                 <Shield className="h-5 w-5" aria-hidden="true" />
+                                <UpdateDot className="absolute right-1.5 top-1.5" />
                             </Link>
                         </Button>
                     ) : null}
@@ -744,6 +746,7 @@ export default function TopBar() {
                                         >
                                             <Icon className="h-4 w-4" aria-hidden="true" />
                                             {label}
+                                            {href === "/administration" ? <UpdateDot /> : null}
                                         </Link>
                                     );
                                 })}

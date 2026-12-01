@@ -42,6 +42,7 @@ sudo bash /opt/adgrmm/install.sh status            # is everything healthy?
 sudo bash /opt/adgrmm/install.sh status --logs     # also writes a support bundle (secrets blanked out)
 sudo bash /opt/adgrmm/install.sh upgrade           # latest release; backs up the database first, rolls back on failure
 sudo bash /opt/adgrmm/install.sh upgrade --version 1.4.0
+sudo bash /opt/adgrmm/current/install.sh updater   # lets Administration > Updates upgrade this server (new installs have it already)
 sudo bash /opt/adgrmm/install.sh reconfigure       # new web address or portal address
 sudo bash /opt/adgrmm/install.sh uninstall         # you choose whether to keep your data
 ```
@@ -130,3 +131,7 @@ The file holds `KEY=VALUE` lines. It is never run as a script, only read, and un
 | `CUSTOMER`, `SITE` | Optional first customer and site. |
 
 `--yes` answers the confirmation questions of the other commands too, so `upgrade` and `uninstall` also run without a terminal. `uninstall` deletes data only when you give `--yes` together with `--purge`; with `--yes` alone it keeps the data.
+
+## Upgrading from the console
+
+Administration > Updates shows when a newer stable release exists and has an **Upgrade now** button (Owner, or anyone given the "Upgrade the server" right). It works through a small root helper (`adgrmm-updater.path` and `.service`, installed by `install.sh install`, refreshed by every `upgrade`, or added to an existing install with `install.sh updater`). The helper checks the release itself and then runs `install.sh upgrade --version X --yes`, so the database backup, checksum check and rollback are the same as on the command line. The server needs systemd for this; otherwise the page shows the command to run. Set `ADG_UPDATE_CHECK=off` in `config/adgrmm.env` for a server that must never call out. Details: [docs/changes/updater.md](../docs/changes/updater.md).

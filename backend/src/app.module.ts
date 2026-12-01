@@ -47,6 +47,7 @@ import { EndpointBackupsModule } from "./endpoint-backups/backup.module";
 import { M365Module } from "./m365/m365.module";
 import { AutoRepairModule } from "./auto-repair/auto-repair.module";
 import { SystemHealthModule } from "./system-health/system-health.module";
+import { UpdatesModule } from "./updates/updates.module";
 import { WorkflowsModule } from "./workflows/workflows.module";
 import { EdrModule } from "./edr/edr.module";
 import { IntegrationsModule } from "./integrations/integrations.module";
@@ -149,6 +150,7 @@ import { ApiKeysModule } from "./api-keys/api-keys.module";
         EdrModule,
     AutoRepairModule,
     SystemHealthModule,
+    UpdatesModule,
     WorkflowsModule,
         IntegrationsModule,
         BulkModule,

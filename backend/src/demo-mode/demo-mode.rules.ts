@@ -20,7 +20,7 @@ export const isDemoMode = (): boolean => process.env.DEMO_MODE === "1";
 
 /** Refused for every method: these show how the server is set up, or would let a visitor add a device. */
 export const DENY_ANY: RegExp[] = [
-    /^\/api\/admin\/(database|diagnostics|environment|migrations|secrets-status|system|system-health|storage|backups|sso|email|integrations|sessions|agent-settings|agent-network|agent-releases|tray|data|import|jobs|agents|webhooks|demo)(\/|$)/,
+    /^\/api\/admin\/(database|diagnostics|environment|migrations|secrets-status|system|system-health|updates|storage|backups|sso|email|integrations|sessions|agent-settings|agent-network|agent-releases|tray|data|import|jobs|agents|webhooks|demo)(\/|$)/,
     /^\/api\/(provisioning|agent|agents|vault|remote-desktop|remote-console|remote-shell|device-chat|remote-recordings|storage|auth-legacy|public)(\/|$)/,
     /^\/api\/users\/me\/(tokens|webauthn)(\/|$)/,
     /^\/api\/devices\/[^/]+\/secrets(\/|$)/,
