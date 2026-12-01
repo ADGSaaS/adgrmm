@@ -462,13 +462,21 @@ export default function TopBar() {
     };
 
     const handleLogout = async () => {
+        let providerLogout: string | null = null;
         try {
-            await fetch(`${API_BASE}/api/auth/logout`, {
+            const res = await fetch(`${API_BASE}/api/auth/logout`, {
                 method: "POST",
                 credentials: "include",
             });
+            // Single sign-on: an administrator can have signing out here go on to sign out at the identity provider too.
+            const j = (await res.json().catch(() => null)) as { redirect?: unknown } | null;
+            if (typeof j?.redirect === "string" && /^https:\/\/|^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(j.redirect)) providerLogout = j.redirect;
         } catch {
             // ignore
+        }
+        if (providerLogout) {
+            window.location.assign(providerLogout);
+            return;
         }
         router.replace("/login?next=/");
     };

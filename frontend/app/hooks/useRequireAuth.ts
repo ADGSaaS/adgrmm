@@ -2,6 +2,7 @@
 "use client";
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { sessionEndedReason } from "@/lib/session-ended";
 
 const API_BASE = (process.env.NEXT_PUBLIC_API_BASE || "http://localhost:3001").replace(/\/+$/, "");
 
@@ -33,7 +34,14 @@ export function useRequireAuth() {
                     method: "GET",
                     credentials: "include",
                 });
-                if (!res.ok) throw new Error(String(res.status));
+                if (!res.ok) {
+                    const why = await sessionEndedReason(res);
+                    if (why) {
+                        if (!cancelled) router.replace(`/login?next=${encodeURIComponent(pathname || "/")}&reason=${why}`);
+                        return;
+                    }
+                    throw new Error(String(res.status));
+                }
                 const data: MeResponse = await res.json();
                 if (!cancelled) {
                     setUser(data.user ?? null);

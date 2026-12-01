@@ -74,6 +74,13 @@ export async function jfetch<T>(path: string, init: JsonInit = {}): Promise<T> {
   });
 
   if (!res.ok) {
+    // The identity provider ended this sign-in: go to the sign-in page with the explanation, wherever the person clicked.
+    if (res.status === 401 && typeof window !== "undefined" && !/^\/(login|forgot-password|pay|portal)(\/|$)/.test(window.location.pathname)) {
+      const body = await res.clone().json().catch(() => null);
+      if (body?.code === "idp_session_ended") {
+        window.location.assign(`/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}&reason=idp`);
+      }
+    }
     const msg = await readErrorMessage(res);
     const err = new Error(msg || `Request failed: ${res.status}`);
     (err as any).status = res.status; // preserve status for caller fallbacks

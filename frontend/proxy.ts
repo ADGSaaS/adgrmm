@@ -161,7 +161,18 @@ export async function proxy(req: NextRequest) {
                 headers: { cookie: req.headers.get("cookie") ?? "" },
                 cache: "no-store",
             });
-            if (!res.ok) throw new Error(`auth/me ${res.status}`);
+            if (!res.ok) {
+                // The identity provider ended this sign-in: the sign-in page says so.
+                const body = res.status === 401 ? ((await res.clone().json().catch(() => null)) as { code?: unknown } | null) : null;
+                if (body?.code === "idp_session_ended") {
+                    const url = publicUrl(req);
+                    url.pathname = "/login";
+                    url.searchParams.set("next", pathname || "/");
+                    url.searchParams.set("reason", "idp");
+                    return NextResponse.redirect(url);
+                }
+                throw new Error(`auth/me ${res.status}`);
+            }
             const data = await res.json();
             const perms: string[] =
                 data?.user?.permissions ??
