@@ -3232,3 +3232,57 @@ model device_profile_scan_history {
 
   @@index([device_id, profile_key, scanned_at(sort: Desc)], map: "device_profile_scan_history_idx")
 }
+
+/// The BookStack address and API token an organization imports its knowledge base articles from (token_id and token_secret are sealed).
+model kb_bookstack_connections {
+  organization_id   String    @id @db.Uuid
+  base_url          String
+  token_id          String
+  token_secret      String
+  allow_lan         Boolean   @default(false)
+  last_test_at      DateTime? @db.Timestamptz(6)
+  last_test_ok      Boolean?
+  last_test_message String?
+  updated_by        String?   @db.Uuid
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime  @default(now()) @db.Timestamptz(6)
+}
+
+/// Which page, book or chapter of another system became which article or category, and how it looked when it was imported.
+model kb_external_links {
+  organization_id     String   @db.Uuid
+  source              String
+  kind                String
+  external_id         String
+  local_id            String?  @db.Uuid
+  external_updated_at String?
+  imported_version    Int?
+  content_hash        String?
+  created_at          DateTime @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([organization_id, source, kind, external_id])
+  @@index([local_id])
+}
+
+/// A run of the knowledge base import (a dry run or a real one) with its progress, log and a summary of what it changed.
+model kb_import_jobs {
+  id              String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  organization_id String    @db.Uuid
+  source          String    @default("bookstack")
+  dry_run         Boolean   @default(false)
+  status          String
+  options         Json      @default("{}")
+  progress        Json      @default("{}")
+  summary         Json      @default("{}")
+  log             Json      @default("[]")
+  message         String?
+  undone_at       DateTime? @db.Timestamptz(6)
+  created_by      String?   @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  started_at      DateTime? @db.Timestamptz(6)
+  finished_at     DateTime? @db.Timestamptz(6)
+  updated_at      DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([organization_id, created_at(sort: Desc)])
+}

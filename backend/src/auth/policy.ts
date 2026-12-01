@@ -256,6 +256,7 @@ export const PERMISSION_GROUPS = [
         items: [
             { key: "kb.read", label: "Read the knowledge base" },
             { key: "kb.write", label: "Write and manage knowledge base articles", description: "Create, edit, publish and delete articles and categories, see drafts and article history." },
+            { key: "kb.import", label: "Import into the knowledge base", description: "Connect to BookStack with an API token and import its books, chapters and pages as articles. The token is stored encrypted." },
         ] as const,
     },
 

@@ -22,6 +22,8 @@ const BR = "\u0001"; // a line break inside a run of text, resolved when the par
 const DROP = new Set(["script", "style", "head", "title", "meta", "link", "noscript", "iframe", "frame", "frameset", "object", "embed", "svg", "canvas", "template", "button", "select", "textarea", "audio", "video", "map", "applet", "base", "datalist", "dialog", "math"]);
 const BLOCK = new Set(["address", "article", "aside", "blockquote", "body", "center", "dd", "details", "dir", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "html", "li", "main", "menu", "nav", "ol", "p", "pre", "section", "summary", "table", "tbody", "thead", "tfoot", "tr", "td", "th", "caption", "ul"]);
 
+const EMBEDS = new Set(["iframe", "frame", "object", "embed", "video", "audio", "applet"]);
+
 type State = { strong: boolean; em: boolean; del: boolean; code: boolean };
 type Ctx = { warnings: Set<string>; opts: ConvertOptions };
 
@@ -29,6 +31,10 @@ const isTag = (n: ChildNode): n is Element => n.type === "tag" || n.type === "sc
 const attr = (el: Element, name: string): string => String(el.attribs?.[name] ?? "");
 const classes = (el: Element): string[] => attr(el, "class").toLowerCase().split(/\s+/).filter(Boolean);
 const styleHas = (el: Element, re: RegExp): boolean => re.test(attr(el, "style").toLowerCase().replace(/\s+/g, ""));
+
+function noteDropped(el: Element, ctx: { warnings: Set<string> }) {
+    if (EMBEDS.has(el.name)) ctx.warnings.add("An embedded frame, video or object was left out.");
+}
 
 function hasBlock(n: ChildNode): boolean {
     if (!isTag(n)) return false;
@@ -126,7 +132,7 @@ function inlineChildren(nodes: ChildNode[], ctx: Ctx, st: State): string {
 
 function inlineElement(el: Element, ctx: Ctx, st: State): string {
     const name = el.name;
-    if (DROP.has(name)) return "";
+    if (DROP.has(name)) { noteDropped(el, ctx); return ""; }
     switch (name) {
         case "br":
             return BR;
@@ -253,7 +259,7 @@ function convertChildren(nodes: ChildNode[], ctx: Ctx, st: State, asCell = false
         if (n.type !== "text" && !isTag(n)) continue;
         if (n.type === "text") { run += inlineNode(n, ctx, st); continue; }
         const el = n as Element;
-        if (DROP.has(el.name)) continue;
+        if (DROP.has(el.name)) { noteDropped(el, ctx); continue; }
         if (isMsoList(el)) {
             flush();
             const group: Element[] = [];

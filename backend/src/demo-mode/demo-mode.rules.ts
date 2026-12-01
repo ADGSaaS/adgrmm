@@ -27,6 +27,8 @@ export const DENY_ANY: RegExp[] = [
     /^\/api\/notifications\/channels(\/|$)/,
     /^\/api\/portal-admin\/(accounts|settings)(\/|$)/,
     /^\/api\/support-mailbox(\/|$)/,
+    // reads another system with an API token: visible, but the demo never calls out
+    /^\/api\/kb\/import(\/|$)/,
 ];
 
 /** Refused for writes even where a broader allow rule would match (anything that sends, fetches, uploads or runs). */
