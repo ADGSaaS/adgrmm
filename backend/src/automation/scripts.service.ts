@@ -6,7 +6,7 @@ import { Prisma } from "@prisma/client";
 import { PrismaService } from "../storage/prisma.service";
 import { OrganizationContextService } from "../storage/organization-context.service";
 import { JobsService } from "../jobs/jobs.service";
-import { AGENT_PROPERTIES, customEnvName, envName, substitutedValueHint } from "../jobs/script-properties";
+import { AGENT_PROPERTIES, customEnvName, envName, onlyAVariableProblem, substitutedValueHint } from "../jobs/script-properties";
 import { BUILTIN_CATEGORIES } from "./builtin-scripts.types";
 import { ALL_BUILTIN_SCRIPTS, textHash } from "./builtin-scripts";
 import { configurationOf } from "./builtin-scripts.service";
@@ -101,10 +101,13 @@ export class ScriptsService {
 
     /* ------------------------------ library ------------------------------ */
 
-    private validate(input: ScriptInput): Config {
+    /** `preview` shows what a script would become, so a script that is only a variable is shown instead of refused. */
+    private validate(input: ScriptInput, preview = false): Config {
         if (!input.name?.trim()) throw new BadRequestException("Give the script a name.");
         if (!input.script?.trim()) throw new BadRequestException("The script is empty.");
         if (new TextEncoder().encode(input.script).length > MAX_SCRIPT_BYTES) throw new BadRequestException("That script is too large.");
+        const onlyAVariable = preview ? null : onlyAVariableProblem(input.script) ?? onlyAVariableProblem(input.linuxScript ?? "") ?? onlyAVariableProblem(input.macosScript ?? "");
+        if (onlyAVariable) throw new BadRequestException(onlyAVariable);
 
         const parameters = input.parameters ?? [];
         const names = new Set<string>();
@@ -474,7 +477,7 @@ ${runText}`).digest("hex") : undefined;
      * get). Read-only: nothing is created or run. The device's access is checked by the caller.
      */
     async previewForDevice(input: ScriptInput, deviceId: string) {
-        const config = this.validate(input);
+        const config = this.validate(input, true);
         const device = await this.prisma.devices.findUnique({ where: { id: deviceId }, select: { id: true, hostname: true, alias: true, operating_system: true, agents: { select: { id: true, facts: true } } } });
         if (!device) throw new NotFoundException("Device not found");
         const name = device.alias || device.hostname;

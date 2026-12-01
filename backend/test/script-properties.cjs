@@ -143,5 +143,27 @@ check("no hint when the unrecognized word is not a filled-in value, or was not a
     assert.equal(m.substitutedValueHint(psErr, "OCI-PF5WDSTA", null), null);
 });
 
+check("a script that is only a variable is flagged, with the corrected script in the message", () => {
+    for (const t of ["{{agent.hostname}}", "  {{ Agent.HostName }}  \r\n", "# the name\n{{agent.hostname}}\n\n", "<# note #>\n{{customer.account_manager}}", "rem x\r\n{{agent.name}}", ":: x\n{{agent.site}}"]) {
+        const msg = m.onlyAVariableProblem(t);
+        assert.ok(msg, JSON.stringify(t));
+        assert.match(msg, /only a variable/);
+        assert.match(msg, /Write-Output "\{\{(agent|customer)\.\w+\}\}"/);
+    }
+    assert.match(m.onlyAVariableProblem("{{ Agent.HostName }}"), /Write-Output "\{\{agent\.hostname\}\}"/);
+});
+
+check("a script with anything else around the variable is not flagged", () => {
+    for (const t of ["Write-Output {{agent.hostname}}", 'Write-Output "{{agent.hostname}}"', '"{{agent.hostname}}"', "echo {{agent.hostname}}", "{{agent.hostname}} {{agent.site}}", "$a = 1\n{{agent.hostname}}", "Get-Date", "", "{{other.thing}}", "{{agent.hostname}} | Out-Host"]) {
+        assert.equal(m.onlyAVariableProblem(t), null, JSON.stringify(t));
+    }
+});
+
+check("a value with a percent sign or a caret is not put into script text (cmd would read them)", () => {
+    const r = m.applyAgentProperties("cmd", "echo {{agent.user}}", { ...values, user: "50%off" });
+    assert.equal(r.ok, false);
+    assert.equal(m.applyAgentProperties("cmd", "echo {{agent.user}}", { ...values, user: "a^b" }).ok, false);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

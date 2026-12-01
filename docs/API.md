@@ -108,6 +108,9 @@ The rules (unchanged):
 * A value is only put into the text when it holds nothing a shell could act on (no quotes, `$`, backticks, brackets, `;`, `|`, `&`, `<`, `>`). Otherwise the run stops the same way and says to read the environment variable.
 * Every property is also an environment variable whenever a script uses any `{{agent.*}}`: `ADG_AGENT_<NAME>` (for example `ADG_AGENT_HOSTNAME`), and `ADG_CUSTOMER_<FIELD>` for customer fields. An environment variable is never parsed as code, so it is the safe way to read a value with odd characters.
 
+* A script that is nothing but one variable (only blank lines and comments besides) is refused with a `400` whose message shows the fix (`Write-Output "{{agent.hostname}}"`): after replacement it would be a bare word that the shell tries to run as a command. This applies to saving a script, to every run, and to the editor's unsaved test run; the read-only preview still shows what such a script would become.
+* The cmd shell of the Run script dialog fills variables in too (inside the batch text). Values holding `%` or `^` are not put into text either, because cmd reads them.
+
 Three short examples per shell:
 
 PowerShell

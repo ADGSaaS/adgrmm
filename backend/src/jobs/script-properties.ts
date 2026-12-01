@@ -54,7 +54,25 @@ export function referencedProperties(text: string): string[] {
 /** Whether a value can sit inside script text without a shell being able to read anything into it. */
 export function isSafeToInline(value: string): boolean {
     if (/[\u0000-\u001f\u007f]/.test(value)) return false;
-    return !/[`$"';|&<>(){}]/.test(value);
+    return !/[`$"';|&<>(){}%^]/.test(value);
+}
+
+/**
+ * A script whose whole effective content is one variable (nothing else but blank lines and comments) is a mistake: after the value
+ * is put in, the shell would try to RUN the value as a command, and a host name is not one. Returns the message to show the person
+ * (it includes the corrected script), or null when the script is fine. `Write-Output "{{agent.hostname}}"` is fine.
+ */
+export function onlyAVariableProblem(text: string): string | null {
+    const code = String(text ?? "")
+        .replace(/<#[\s\S]*?#>/g, "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l && !l.startsWith("#") && !/^(rem(\s|$)|::)/i.test(l));
+    if (code.length !== 1) return null;
+    const m = /^\{\{\s*((?:agent|customer)\.[A-Za-z0-9_]+)\s*\}\}$/i.exec(code[0]);
+    if (!m) return null;
+    const token = `{{${m[1].toLowerCase()}}}`;
+    return `This script is only a variable. After ${token} is replaced, the shell would try to run the value as a command, which fails. Print it instead: Write-Output "${token}" in PowerShell, or echo "${token}" in bash or cmd.`;
 }
 
 export const envName = (property: string) => `ADG_AGENT_${property.toUpperCase()}`;

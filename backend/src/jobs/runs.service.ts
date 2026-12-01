@@ -62,7 +62,7 @@ export class RunsService {
         const os = String(reported || agent.devices?.operating_system || "").toLowerCase();
         const job = await this.jobs.createRunScriptJob({
             agentId: agent.id,
-            ...this.toAgentScript(input, os),
+            ...(await this.toAgentScript(input, os, agent.id)),
             timeoutSec: Math.min(Math.max(input.timeoutSec ?? DEFAULT_TIMEOUT_SEC, 1), MAX_TIMEOUT_SEC),
         });
 
@@ -70,7 +70,7 @@ export class RunsService {
         return job.id;
     }
 
-    private toAgentScript(input: StartRunInput, os: string) {
+    private async toAgentScript(input: StartRunInput, os: string, agentId: string) {
         const shell = input.shell ?? (os === "windows" ? "powershell" : "bash");
 
         if (os === "windows") {
@@ -78,6 +78,8 @@ export class RunsService {
             if (shell === "powershell") return { language: "powershell" as const, scriptText: input.script };
 
             // The batch text travels in an environment variable, so nothing in it can break out of a string here.
+            // {{agent.*}} sits inside the batch text, not in the PowerShell wrapper, so it is filled in here.
+            const batch = await this.jobs.prepareScript({ agentId, language: "cmd", scriptText: input.script });
             return {
                 language: "powershell" as const,
                 scriptText: [
@@ -88,7 +90,7 @@ export class RunsService {
                     "  exit $LASTEXITCODE",
                     "} finally { Remove-Item -LiteralPath $file -ErrorAction SilentlyContinue }",
                 ].join("\n"),
-                env: { ADG_BATCH_SCRIPT: input.script },
+                env: { ...batch.env, ADG_BATCH_SCRIPT: batch.scriptText },
             };
         }
 
