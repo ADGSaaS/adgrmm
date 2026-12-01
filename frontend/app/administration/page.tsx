@@ -325,6 +325,7 @@ export default function AdministrationPage() {
     const router = useRouter();
     const searchParams = useSearchParams();
     const [tab, setTab] = React.useState("company");
+    const firstSyncDone = React.useRef(false);
     const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
 
     // ===== SHARED DATA =====
@@ -458,17 +459,42 @@ export default function AdministrationPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // Persist tab changes to URL + localStorage
+    // A link to another Administration page while this one is already open (for example the update banner's
+    // "?tab=updates") only changes the address, so follow it.
+    const urlTab = searchParams?.get("tab") || "";
+    const tabRef = React.useRef(tab);
+    tabRef.current = tab;
+    React.useEffect(() => {
+        if (urlTab && VALID_TABS.has(urlTab) && urlTab !== tabRef.current) setTab(urlTab);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [urlTab]);
+
+    // Persist tab changes to URL + localStorage. The category tab inside a page (?section=) belongs to that page only,
+    // so it is dropped when the page itself changes.
+    const lastTab = React.useRef<string | null>(null);
     React.useEffect(() => {
         if (!tab) return;
+        // React to the page changing, not to the address changing (a link to another page is followed above).
+        if (lastTab.current === tab) return;
+        lastTab.current = tab;
 
         if (typeof window !== "undefined") {
             localStorage.setItem("admin.tab", tab);
         }
 
         const current = new URLSearchParams(searchParams ? searchParams.toString() : "");
+        const fromUrl = current.get("tab");
+        if (fromUrl === tab) return;
+        // On first load the address names the page being opened; keep its ?section= until the state has caught up.
+        if (fromUrl && VALID_TABS.has(fromUrl) && !firstSyncDone.current) {
+            firstSyncDone.current = true;
+            return;
+        }
+        firstSyncDone.current = true;
         current.set("tab", tab);
+        current.delete("section");
         router.replace(`?${current.toString()}`, { scroll: false });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [tab, searchParams, router]);
 
     /* ---------------- Data fetching ---------------- */

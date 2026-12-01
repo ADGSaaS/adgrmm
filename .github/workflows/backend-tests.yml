@@ -88,3 +88,6 @@ jobs:
         run: |
           npm ci
           node test/kb.test.mjs
+      - name: Settings category tabs (address and tab helpers)
+        working-directory: frontend
+        run: node test/section-tabs.test.mjs

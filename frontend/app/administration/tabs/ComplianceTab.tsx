@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { jfetch } from "@/lib/api";
 import { Header, Panel, Pill, messageOf } from "../platform-common";
 import type { ToastFn } from "../types";
+import { SectionTabs } from "@/components/section-tabs";
 
 type Status = "pass" | "warn" | "fail" | "info";
 type Item = { key: string; title: string; status: Status; detail: string; link?: { label: string; href: string } };
@@ -63,25 +64,40 @@ export default function ComplianceTab({ push }: { push: ToastFn }) {
             </div>
             {error ? <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{error}</div> : null}
             {!report && !error ? <div className="p-4 text-sm text-muted-foreground">Checking…</div> : null}
-            {report?.sections.map((s) => (
-                <Panel key={s.key} title={s.title}>
-                    <ul className="divide-y">
-                        {s.items.map((i) => (
-                            <li key={i.key} className="flex items-start gap-2.5 py-2">
-                                <span className="mt-0.5" title={WORD[i.status]}>{ICON[i.status]}</span>
-                                <div className="min-w-0 flex-1">
-                                    <div className="flex flex-wrap items-baseline gap-x-2">
-                                        <span className="text-sm font-medium">{i.title}</span>
-                                        <span className="text-xs text-muted-foreground">{WORD[i.status]}</span>
-                                    </div>
-                                    <p className="text-sm text-muted-foreground">{i.detail}</p>
-                                </div>
-                                {i.link ? <Link href={i.link.href} className="shrink-0 text-xs underline">{i.link.label}</Link> : null}
-                            </li>
-                        ))}
-                    </ul>
-                </Panel>
-            ))}
+            {report ? (
+                <SectionTabs
+                    pageKey="admin.compliance"
+                    sections={report.sections.map((s) => {
+                        const bad = s.items.filter((i) => i.status === "fail").length;
+                        const warn = s.items.filter((i) => i.status === "warn").length;
+                        return {
+                            key: s.key,
+                            label: s.title,
+                            description: `${s.items.length} check${s.items.length === 1 ? "" : "s"}${bad ? `, ${bad} failing` : ""}${warn ? `, ${warn} warning${warn === 1 ? "" : "s"}` : ""}.`,
+                            badge: bad ? <span className="rounded-full bg-destructive/15 px-1.5 text-xs text-destructive">{bad}</span> : warn ? <span className="rounded-full bg-amber-500/15 px-1.5 text-xs text-amber-600">{warn}</span> : null,
+                            children: (
+                                <Panel title={s.title}>
+                                    <ul className="divide-y">
+                                        {s.items.map((i) => (
+                                            <li key={i.key} className="flex items-start gap-2.5 py-2">
+                                                <span className="mt-0.5" title={WORD[i.status]}>{ICON[i.status]}</span>
+                                                <div className="min-w-0 flex-1">
+                                                    <div className="flex flex-wrap items-baseline gap-x-2">
+                                                        <span className="text-sm font-medium">{i.title}</span>
+                                                        <span className="text-xs text-muted-foreground">{WORD[i.status]}</span>
+                                                    </div>
+                                                    <p className="text-sm text-muted-foreground">{i.detail}</p>
+                                                </div>
+                                                {i.link ? <Link href={i.link.href} className="shrink-0 text-xs underline">{i.link.label}</Link> : null}
+                                            </li>
+                                        ))}
+                                    </ul>
+                                </Panel>
+                            ),
+                        };
+                    })}
+                />
+            ) : null}
         </div>
     );
 }

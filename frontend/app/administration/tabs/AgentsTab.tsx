@@ -14,6 +14,7 @@ import { AdminNote, AdminSection, AdminTab, AdminTabHeader, AdminToggle } from "
 import ReleasesCard from "./ReleasesCard";
 import AutoRepairCard from "./AutoRepairCard";
 import TrayCard from "./TrayCard";
+import { SectionTabs } from "@/components/section-tabs";
 
 type AgentSettings = {
     installKeyExpiryMins: number;
@@ -98,54 +99,66 @@ export default function AgentsTab({ push }: { push: ToastFn }) {
                 description="Defaults for the agents installed on devices. Install keys themselves are made and revoked under Install keys."
             />
 
-            <AdminSection
-                title="Install keys"
-                description="What the “create install key” form starts with, and what a key gets when it is made without choosing a length. Keys that already exist are not changed, and a key can always be revoked early."
-                footer={footer("keys", keysDirty, () => setMins(saved.installKeyExpiryMins))}
-            >
-                <div className="grid max-w-xs gap-2">
-                    <Label htmlFor="key-life">How long a new key lasts</Label>
-                    <Select value={String(mins)} onValueChange={(v) => setMins(Number(v))}>
-                        <SelectTrigger id="key-life"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                            {options.map((o) => <SelectItem key={o.mins} value={String(o.mins)}>{o.label}</SelectItem>)}
-                        </SelectContent>
-                    </Select>
-                </div>
-            </AdminSection>
+            <SectionTabs
+                pageKey="admin.agents"
+                sections={[
+                    {
+                        key: "installs",
+                        label: "Install keys and updates",
+                        description: "How long new install keys last and whether agents are offered updates.",
+                        children: (
+                            <>
+                    <AdminSection
+                        title="Install keys"
+                        description="What the “create install key” form starts with, and what a key gets when it is made without choosing a length. Keys that already exist are not changed, and a key can always be revoked early."
+                        footer={footer("keys", keysDirty, () => setMins(saved.installKeyExpiryMins))}
+                    >
+                        <div className="grid max-w-xs gap-2">
+                            <Label htmlFor="key-life">How long a new key lasts</Label>
+                            <Select value={String(mins)} onValueChange={(v) => setMins(Number(v))}>
+                                <SelectTrigger id="key-life"><SelectValue /></SelectTrigger>
+                                <SelectContent>
+                                    {options.map((o) => <SelectItem key={o.mins} value={String(o.mins)}>{o.label}</SelectItem>)}
+                                </SelectContent>
+                            </Select>
+                        </div>
+                    </AdminSection>
 
-            <AdminSection
-                title="Agent updates"
-                footer={footer("updates", updatesDirty, () => setAuto(saved.autoUpdate))}
-            >
-                <AdminToggle id="auto-update" checked={auto} onCheckedChange={setAuto} label="Offer new agent versions to devices automatically">
-                    Agents ask the server for a newer version every few minutes. When this is on and a newer package is on the server, they download it, check its signature and install it.
-                    When it is off, they are told there is nothing newer and stay as they are.
-                </AdminToggle>
-                {saved.updatesDisabledByServer ? (
-                    <AdminNote tone="warn">
-                        <code>AGENT_UPDATES_ENABLED</code> is switched off in the server&apos;s environment, so no agent is offered an update, whatever is chosen here.
-                    </AdminNote>
-                ) : null}
-                <div className="grid gap-2">
-                    <div className="text-sm font-medium">Newest package on this server</div>
-                    <ul className="grid gap-1 text-sm">
-                        {saved.packages.map((p) => (
-                            <li key={p.os} className="flex flex-wrap items-center gap-x-3">
-                                <span className="w-16 font-medium">{OS_NAME[p.os]}</span>
-                                {p.sizeBytes == null ? <span className="text-muted-foreground">no package uploaded</span>
-                                    : p.version ? <span>version {p.version} <span className="text-muted-foreground">({size(p.sizeBytes)})</span></span>
-                                        : <span className="text-muted-foreground">package present, no version file, so it cannot be offered as an update</span>}
-                            </li>
-                        ))}
-                    </ul>
-                </div>
-            </AdminSection>
-
-            <TrayCard push={push} />
-            <AutoRepairCard push={push} />
-
-            <ReleasesCard push={push} />
+                    <AdminSection
+                        title="Agent updates"
+                        footer={footer("updates", updatesDirty, () => setAuto(saved.autoUpdate))}
+                    >
+                        <AdminToggle id="auto-update" checked={auto} onCheckedChange={setAuto} label="Offer new agent versions to devices automatically">
+                            Agents ask the server for a newer version every few minutes. When this is on and a newer package is on the server, they download it, check its signature and install it.
+                            When it is off, they are told there is nothing newer and stay as they are.
+                        </AdminToggle>
+                        {saved.updatesDisabledByServer ? (
+                            <AdminNote tone="warn">
+                                <code>AGENT_UPDATES_ENABLED</code> is switched off in the server&apos;s environment, so no agent is offered an update, whatever is chosen here.
+                            </AdminNote>
+                        ) : null}
+                        <div className="grid gap-2">
+                            <div className="text-sm font-medium">Newest package on this server</div>
+                            <ul className="grid gap-1 text-sm">
+                                {saved.packages.map((p) => (
+                                    <li key={p.os} className="flex flex-wrap items-center gap-x-3">
+                                        <span className="w-16 font-medium">{OS_NAME[p.os]}</span>
+                                        {p.sizeBytes == null ? <span className="text-muted-foreground">no package uploaded</span>
+                                            : p.version ? <span>version {p.version} <span className="text-muted-foreground">({size(p.sizeBytes)})</span></span>
+                                                : <span className="text-muted-foreground">package present, no version file, so it cannot be offered as an update</span>}
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    </AdminSection>
+                            </>
+                        ),
+                    },
+                    { key: "tray", label: "Tray app", description: "The tray app on Windows devices.", children: <TrayCard push={push} /> },
+                    { key: "repair", label: "Auto repair", description: "Detect and fix common problems from a tray ticket.", children: <AutoRepairCard push={push} /> },
+                    { key: "releases", label: "Releases", description: "Agent packages on this server and the rollout of new versions.", children: <ReleasesCard push={push} /> },
+                ]}
+            />
 
             <p className="text-sm text-muted-foreground">
                 Not here, because the agent does not take them from the server: the check-in interval is set on each agent, and installs do not carry maintenance scripts.

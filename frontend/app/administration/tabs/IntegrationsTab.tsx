@@ -12,6 +12,8 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { jfetch } from "@/lib/api";
 import type { ToastFn } from "../types";
 import AssetProviderCard from "./AssetProviderCard";
+import { SectionTabs } from "@/components/section-tabs";
+import { openSection } from "@/lib/section-tabs";
 
 const messageOf = (e: unknown) => {
     const raw = e instanceof Error ? e.message : "Something went wrong.";
@@ -38,8 +40,10 @@ const TONE: Record<Status, { icon: React.ReactNode; cls: string }> = {
 
 function CardView({ c }: { c: Card }) {
     const tone = TONE[c.status];
-    const href = c.link.tab ? `/administration?tab=${encodeURIComponent(c.link.tab)}` : c.link.href ?? "#";
-    const inPage = href.startsWith("#");
+    const raw = c.link.tab ? `/administration?tab=${encodeURIComponent(c.link.tab)}` : c.link.href ?? "#";
+    const inPage = raw.startsWith("#");
+    // A link to a part of this page ("#webhooks") opens that category tab, and the address names it so it can be shared.
+    const href = inPage && raw.length > 1 ? `/administration?tab=integrations&section=${encodeURIComponent(raw.slice(1))}` : raw;
     return (
         <li className="flex flex-col rounded-lg border bg-card p-4">
             <div className="flex items-start justify-between gap-2">
@@ -56,7 +60,7 @@ function CardView({ c }: { c: Card }) {
             <div className="mt-auto pt-3">
                 <a
                     href={href}
-                    onClick={inPage ? (e) => { e.preventDefault(); document.getElementById(href.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" }); } : undefined}
+                    onClick={inPage ? (e) => { e.preventDefault(); openSection(raw.slice(1)); window.setTimeout(() => document.getElementById(raw.slice(1))?.scrollIntoView({ behavior: "smooth", block: "start" }), 80); } : undefined}
                     className="inline-flex items-center gap-1 text-sm font-medium text-primary underline-offset-2 hover:underline"
                 >
                     {c.link.label} <ExternalLink className="h-3.5 w-3.5" aria-hidden />
@@ -88,25 +92,35 @@ export default function IntegrationsTab({ push }: { push: ToastFn }) {
 
     return (
         <div className="grid w-full min-w-0 gap-6">
-            <section aria-labelledby="int-h" className="grid gap-3 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div>
-                        <h2 id="int-h" className="flex items-center gap-2 text-xl font-semibold tracking-tight"><Plug className="h-5 w-5" aria-hidden /> Integrations</h2>
-                        <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
-                            What this product is connected to, and how each connection is doing right now, read from your real settings. Each one is changed where it is set up: use its link.
-                        </p>
-                    </div>
-                    <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden /> Check again</Button>
-                </div>
-                {!cards ? <div className="p-4 text-sm text-muted-foreground">Loading…</div> : (
-                    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map((c) => <CardView key={c.key} c={c} />)}</ul>
-                )}
-                {checkedAt ? <p className="text-xs text-muted-foreground">Checked {when(checkedAt)}. Connections to other tools, such as a CRM or a documentation and password app, are not built yet; webhooks and personal tokens are how they will connect.</p> : null}
-            </section>
-
-            <AssetProviderCard push={push} />
-
-            <Webhooks push={push} onChanged={load} />
+            <SectionTabs
+                pageKey="admin.integrations"
+                sections={[
+                    {
+                        key: "overview",
+                        label: "Connections",
+                        description: "What this product is connected to and how each connection is doing.",
+                        children: (
+                    <section aria-labelledby="int-h" className="grid gap-3 rounded-xl border border-border/70 bg-card p-5 shadow-sm">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <h2 id="int-h" className="flex items-center gap-2 text-xl font-semibold tracking-tight"><Plug className="h-5 w-5" aria-hidden /> Integrations</h2>
+                                <p className="mt-1 max-w-3xl text-sm text-muted-foreground">
+                                    What this product is connected to, and how each connection is doing right now, read from your real settings. Each one is changed where it is set up: use its link.
+                                </p>
+                            </div>
+                            <Button variant="outline" size="sm" onClick={() => void load()} disabled={loading}><RefreshCw className={`mr-1.5 h-4 w-4 ${loading ? "animate-spin" : ""}`} aria-hidden /> Check again</Button>
+                        </div>
+                        {!cards ? <div className="p-4 text-sm text-muted-foreground">Loading…</div> : (
+                            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{cards.map((c) => <CardView key={c.key} c={c} />)}</ul>
+                        )}
+                        {checkedAt ? <p className="text-xs text-muted-foreground">Checked {when(checkedAt)}. Connections to other tools, such as a CRM or a documentation and password app, are not built yet; webhooks and personal tokens are how they will connect.</p> : null}
+                    </section>
+                        ),
+                    },
+                    { key: "assets", label: "Asset manager", description: "Where customer assets are kept.", children: <AssetProviderCard push={push} /> },
+                    { key: "webhooks", label: "Webhooks", description: "Send events to Slack, Teams, Discord or your own systems.", children: <Webhooks push={push} onChanged={load} /> },
+                ]}
+            />
         </div>
     );
 }

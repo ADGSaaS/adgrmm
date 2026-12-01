@@ -78,7 +78,7 @@ function Body() {
             <PageHeader
                 title="Automatic repair"
                 description="What the automatic repair and self-healing did: how much was fixed without a technician, what was handed over and why, which problems come up most, and the knowledge base articles it wrote."
-                actions={<div className="flex items-center gap-3"><Link href="/auto-repair/playbooks" className="text-sm text-primary hover:underline">Your own repairs</Link><Link href="/administration?tab=agents" className="text-sm text-primary hover:underline">Settings</Link></div>}
+                actions={<div className="flex items-center gap-3"><Link href="/auto-repair/playbooks" className="text-sm text-primary hover:underline">Your own repairs</Link><Link href="/administration?tab=agents&section=repair" className="text-sm text-primary hover:underline">Settings</Link></div>}
             />
             {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <SegmentedTabs

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { jfetch } from "@/lib/api";
 import { Header, Panel, Pill, messageOf } from "../platform-common";
 import type { ToastFn } from "../types";
+import { SectionTabs } from "@/components/section-tabs";
 
 type Item = {
     key: string;
@@ -21,6 +22,15 @@ type Item = {
     configuredIn: string;
 };
 type Status = { generatedAt: string; summary: { total: number; set: number; unset: number; secretsSet: number; needAttention: number }; items: Item[] };
+
+// The server reports nine categories; they are shown as a few tabs. A category not listed here lands under "Other".
+const GROUPS: { key: string; label: string; description: string; categories: string[] }[] = [
+    { key: "application", label: "Application", description: "The web application, first start and backups.", categories: ["Application", "First start", "Backups"] },
+    { key: "database", label: "Database", description: "The database connection and the packaged database.", categories: ["Database", "Packaged database"] },
+    { key: "security", label: "Security", description: "Keys, sign-in and network protection.", categories: ["Security"] },
+    { key: "email", label: "Email", description: "Outgoing and incoming mail.", categories: ["Email"] },
+    { key: "agents", label: "Agents and remote console", description: "Agent updates, enrolment and the remote console.", categories: ["Agents", "Remote console"] },
+];
 
 export default function SecretsTab({ push }: { push: ToastFn }) {
     const [data, setData] = React.useState<Status | null>(null);
@@ -47,7 +57,13 @@ export default function SecretsTab({ push }: { push: ToastFn }) {
         });
     }, [data, q, show]);
 
-    const categories = React.useMemo(() => [...new Set(items.map((i) => i.category))], [items]);
+    const groups = React.useMemo(() => {
+        const known = new Set(GROUPS.flatMap((g) => g.categories));
+        const all = [...GROUPS];
+        const otherCats = [...new Set((data?.items ?? []).map((i) => i.category).filter((c) => !known.has(c)))];
+        if (otherCats.length) all.push({ key: "other", label: "Other", description: "Settings that do not fit another group.", categories: otherCats });
+        return all.map((g) => ({ ...g, categories: [...new Set(items.filter((i) => g.categories.includes(i.category)).map((i) => i.category))], count: items.filter((i) => g.categories.includes(i.category)).length }));
+    }, [data, items]);
 
     return (
         <div className="grid w-full min-w-0 gap-6">
@@ -87,27 +103,41 @@ export default function SecretsTab({ push }: { push: ToastFn }) {
                         </div>
                     </div>
 
-                    {categories.length === 0 ? <div className="p-4 text-sm text-muted-foreground">No settings match.</div> : null}
-                    {categories.map((cat) => (
-                        <Panel key={cat} title={cat}>
-                            <div className="divide-y">
-                                {items.filter((i) => i.category === cat).map((i) => (
-                                    <div key={i.key} className="grid gap-1 py-2 sm:grid-cols-[16rem_1fr_auto] sm:items-start sm:gap-3">
-                                        <code className="break-all text-sm font-medium">{i.key}</code>
-                                        <p className="text-sm text-muted-foreground">
-                                            {i.description}
-                                            <span className="mt-0.5 block text-xs">Set in: {i.configuredIn}</span>
-                                        </p>
-                                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
-                                            {i.secret ? <Pill tone="neutral">Secret</Pill> : null}
-                                            {i.attention ? <Pill tone="warn">{i.importance === "required" ? "Required" : "Recommended"}</Pill> : null}
-                                            <Pill tone={i.set ? "good" : "neutral"}>{i.set ? "Set" : "Not set"}</Pill>
-                                        </div>
-                                    </div>
-                                ))}
-                            </div>
-                        </Panel>
-                    ))}
+                    <SectionTabs
+                        pageKey="admin.secrets"
+                        sections={groups.map((g) => ({
+                            key: g.key,
+                            label: g.label,
+                            description: g.description,
+                            badge: <span className="text-xs text-muted-foreground">{g.count}</span>,
+                            children: g.categories.length === 0 ? (
+                                <div className="p-4 text-sm text-muted-foreground">No settings match.</div>
+                            ) : (
+                                <>
+                                    {g.categories.map((cat) => (
+                                        <Panel key={cat} title={cat}>
+                                            <div className="divide-y">
+                                                {items.filter((i) => i.category === cat).map((i) => (
+                                                    <div key={i.key} className="grid gap-1 py-2 sm:grid-cols-[16rem_1fr_auto] sm:items-start sm:gap-3">
+                                                        <code className="break-all text-sm font-medium">{i.key}</code>
+                                                        <p className="text-sm text-muted-foreground">
+                                                            {i.description}
+                                                            <span className="mt-0.5 block text-xs">Set in: {i.configuredIn}</span>
+                                                        </p>
+                                                        <div className="flex flex-wrap items-center gap-1.5 sm:justify-end">
+                                                            {i.secret ? <Pill tone="neutral">Secret</Pill> : null}
+                                                            {i.attention ? <Pill tone="warn">{i.importance === "required" ? "Required" : "Recommended"}</Pill> : null}
+                                                            <Pill tone={i.set ? "good" : "neutral"}>{i.set ? "Set" : "Not set"}</Pill>
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        </Panel>
+                                    ))}
+                                </>
+                            ),
+                        }))}
+                    />
                 </>
             ) : null}
         </div>
