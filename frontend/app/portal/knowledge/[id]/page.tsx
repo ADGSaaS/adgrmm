@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ArrowLeft, ThumbsDown, ThumbsUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Markdown } from "@/components/kb/markdown";
+import { ArticleBody } from "@/components/kb/article-body";
 import { portal } from "@/lib/portal-api";
 import { Empty, PageTitle, Panel, useLoad } from "../../parts";
 import { useHref, usePortalMe } from "../../portal-shell";
@@ -37,7 +37,7 @@ export default function PortalArticle() {
             {data ? (
                 <>
                     <PageTitle title={data.title} />
-                    <Panel className="p-5"><Markdown text={data.body} /></Panel>
+                    <Panel className="p-5"><ArticleBody text={data.body} /></Panel>
                     <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
                         <span>Did this help?</span>
                         <Button size="sm" variant={vote === "helpful" ? "default" : "outline"} className="gap-1.5" aria-pressed={vote === "helpful"} onClick={() => void send(true)}><ThumbsUp className="h-4 w-4" aria-hidden />Yes</Button>

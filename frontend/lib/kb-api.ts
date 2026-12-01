@@ -57,6 +57,43 @@ export const kb = {
     unlink: (ticketId: string, articleId: string) => jfetch<{ ok: true }>(`/api/kb/tickets/${ticketId}/links/${articleId}`, { method: "DELETE" }),
 };
 
+/* ------------------------------ import from BookStack ------------------------------ */
+
+export type BookstackConnection = { configured: boolean; baseUrl: string | null; tokenIdHint: string | null; allowLan: boolean; lastTestAt: string | null; lastTestOk: boolean | null; lastTestMessage: string | null };
+export type BookstackTest = { ok: boolean; message: string; books?: number; pages?: number; version?: string | null };
+export type BookstackBrowse = { books: { id: number; name: string; description: string; updatedAt: string }[]; shelves: { id: number; name: string; bookIds: number[] }[]; truncated: boolean };
+export type BookstackPageRow = { id: number; name: string; updatedAt: string; draft: boolean; imported: boolean; changedSinceImport: boolean };
+export type BookstackContents = { id: number; name: string; items: ({ type: "chapter"; id: number; name: string; pages: BookstackPageRow[] } | ({ type: "page" } & BookstackPageRow))[] };
+export type ImportAction = "created" | "updated" | "skipped" | "conflict" | "failed" | "unimportable";
+export type ImportItem = { pageId: number; title: string; action: ImportAction; reason?: string; articleId?: string; category?: string | null; warnings?: string[]; images?: number };
+export type ImportProgress = { phase: string; total: number | null; done: number; created: number; updated: number; skipped: number; conflicts: number; failed: number; unimportable: number; images: { found: number; saved: number; failed: number }; categoriesCreated: number };
+export type ImportJob = {
+    id: string; dryRun: boolean; status: "running" | "completed" | "failed" | "cancelled" | "interrupted"; message: string | null; undoneAt: string | null;
+    createdAt: string; startedAt: string | null; finishedAt: string | null; progress: ImportProgress;
+    log: { at: string; level: "info" | "warn" | "error"; message: string }[];
+    summary: { items?: ImportItem[]; itemCount?: number; itemsTruncated?: boolean; categories?: { id: string | null; name: string; created: boolean }[] };
+};
+export type ImportRequest = {
+    selection: { books: number[]; chapters: number[]; pages: number[] };
+    mapping: { books: "category" | "single" | "none"; singleCategoryId?: string; chapters: "tag" | "subcategory" | "none" };
+    status: "draft" | "published"; overwriteLocalEdits: boolean; downloadImages: boolean; dryRun: boolean;
+};
+
+const BS = "/api/kb/import/bookstack";
+export const kbImport = {
+    connection: () => jfetch<BookstackConnection>(`${BS}/connection`),
+    save: (b: { baseUrl: string; tokenId?: string; tokenSecret?: string; allowLan: boolean }) => jfetch<BookstackConnection>(`${BS}/connection`, { method: "PUT", body: b }),
+    remove: () => jfetch<{ ok: true }>(`${BS}/connection`, { method: "DELETE" }),
+    test: (b: { baseUrl?: string; tokenId?: string; tokenSecret?: string; allowLan?: boolean }) => jfetch<BookstackTest>(`${BS}/connection/test`, { method: "POST", body: b }),
+    browse: () => jfetch<BookstackBrowse>(`${BS}/browse`),
+    contents: (bookId: number) => jfetch<BookstackContents>(`${BS}/books/${bookId}/contents`),
+    jobs: () => jfetch<{ items: ImportJob[] }>(`${BS}/jobs`),
+    job: (id: string) => jfetch<ImportJob>(`${BS}/jobs/${id}`),
+    start: (b: ImportRequest) => jfetch<ImportJob>(`${BS}/jobs`, { method: "POST", body: b }),
+    cancel: (id: string) => jfetch<ImportJob>(`${BS}/jobs/${id}/cancel`, { method: "POST" }),
+    undo: (id: string) => jfetch<{ ok: true; deleted: number; restored: number; leftAlone: number; categoriesRemoved: number }>(`${BS}/jobs/${id}/undo`, { method: "POST" }),
+};
+
 /** Where a customer can open an article: the portal address when the article is customer-visible and a portal domain is set. */
 export async function articleUrl(a: { id: string; customerVisible: boolean }): Promise<{ url: string; customerCanOpen: boolean }> {
     let domain: string | null = null;

@@ -201,7 +201,7 @@ function lookupChecked(hostname: string, options: any, callback: LookupCallback 
     });
 }
 
-export type SafePostResponse = { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string> };
+export type SafePostResponse = { status: number; ok: boolean; headers: { get(name: string): string | null }; text(): Promise<string>; bytes(): Promise<Buffer> };
 
 /**
  * POST a body to a URL the way fetch(url, { redirect: "error" }) would, but through guardedLookup so the connection only
@@ -217,8 +217,8 @@ export function safePost(rawUrl: string, init: { headers: Record<string, string>
  * and size). With allowLan, ordinary local-network addresses are accepted too, for a name that is meant to resolve inside this
  * network; loopback, link-local and metadata addresses stay refused.
  */
-export function safeGet(rawUrl: string, init: { headers?: Record<string, string>; timeoutMs: number; allowLan?: boolean; maxResponseBytes?: number }): Promise<SafePostResponse & { json(): Promise<unknown> }> {
-    return safeRequest("GET", rawUrl, { headers: init.headers ?? {}, timeoutMs: init.timeoutMs, allowLan: init.allowLan, maxResponseBytes: init.maxResponseBytes ?? 256 * 1024 }) as any;
+export function safeGet(rawUrl: string, init: { headers?: Record<string, string>; timeoutMs: number; allowLan?: boolean; allowPrivate?: boolean; maxResponseBytes?: number }): Promise<SafePostResponse & { json(): Promise<unknown> }> {
+    return safeRequest("GET", rawUrl, { headers: init.headers ?? {}, timeoutMs: init.timeoutMs, allowLan: init.allowLan, allowPrivate: init.allowPrivate, maxResponseBytes: init.maxResponseBytes ?? 256 * 1024 }) as any;
 }
 
 function safeRequest(method: "GET" | "POST", rawUrl: string, init: { headers: Record<string, string>; body?: string; timeoutMs: number; allowPrivate?: boolean; allowLan?: boolean; maxResponseBytes?: number }): Promise<SafePostResponse & { json(): Promise<unknown> }> {
@@ -243,12 +243,14 @@ function safeRequest(method: "GET" | "POST", rawUrl: string, init: { headers: Re
             res.on("error", reject);
             res.on("end", () => {
                 const status = res.statusCode ?? 0;
-                const text = Buffer.concat(chunks).subarray(0, limit).toString("utf8");
+                const raw = Buffer.concat(chunks).subarray(0, limit);
+                const text = raw.toString("utf8");
                 resolve({
                     status,
                     ok: status >= 200 && status < 300,
                     headers: { get: (name: string) => { const v = res.headers[name.toLowerCase()]; return v == null ? null : Array.isArray(v) ? v.join(", ") : String(v); } },
                     text: async () => text,
+                    bytes: async () => raw,
                     json: async () => JSON.parse(text),
                 });
             });

@@ -451,6 +451,9 @@ export const ROUTES: Route[] = [
     { method: "GET", re: /^\/api\/admin\/demo$/, reply: () => json(demoData()) },
     { method: "GET", re: /^\/api\/portal-admin\/settings$/, reply: () => json(portalSettings()) },
     { method: "GET", re: /^\/api\/portal-admin\/accounts$/, reply: (c) => json(portalAccounts(c)) },
+    // Knowledge base import from BookStack: the page is visible, nothing is connected, and the demo never calls out
+    { method: "GET", re: /^\/api\/kb\/import\/bookstack\/connection$/, reply: () => json({ configured: false, baseUrl: null, tokenIdHint: null, allowLan: false, lastTestAt: null, lastTestOk: null, lastTestMessage: null }) },
+    { method: "GET", re: /^\/api\/kb\/import\/bookstack\/jobs$/, reply: () => json({ items: [] }) },
 ];
 
 export type FixtureHit = { route: Route; match: RegExpExecArray; query: URLSearchParams };

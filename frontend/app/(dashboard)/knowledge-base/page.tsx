@@ -3,7 +3,7 @@
 // The internal knowledge base: how-to articles for technicians. Search, filter, open, and (with the right) write.
 import * as React from "react";
 import Link from "next/link";
-import { BookOpen, Eye, FolderCog, Plus, ThumbsUp } from "lucide-react";
+import { BookOpen, Eye, FolderCog, Import, Plus, ThumbsUp } from "lucide-react";
 import { PageHeader, PageShell } from "@/components/page-shell";
 import PermGate from "@/components/perm-gate";
 import { Button } from "@/components/ui/button";
@@ -84,6 +84,7 @@ function CategoriesDialog({ open, onClose, categories, onChanged }: { open: bool
 function KnowledgeBase() {
     const { permissions } = useMe();
     const canWrite = hasPerm(permissions, "kb.write");
+    const canImport = hasPerm(permissions, "kb.import");
     const [q, setQ] = React.useState("");
     const [debounced, setDebounced] = React.useState("");
     const [category, setCategory] = React.useState("");
@@ -134,10 +135,11 @@ function KnowledgeBase() {
                 title="Knowledge base"
                 description="How-to articles for the help desk: fixes, procedures and answers worth reusing."
                 actions={
-                    canWrite ? (
+                    canWrite || canImport ? (
                         <>
-                            <Button variant="outline" onClick={() => setManage(true)} className="gap-1.5"><FolderCog className="h-4 w-4" aria-hidden />Categories</Button>
-                            <Button asChild className="gap-1.5"><Link href="/knowledge-base/new"><Plus className="h-4 w-4" aria-hidden />New article</Link></Button>
+                            {canImport ? <Button asChild variant="outline" className="gap-1.5"><Link href="/knowledge-base/import"><Import className="h-4 w-4" aria-hidden />Import from BookStack</Link></Button> : null}
+                            {canWrite ? <Button variant="outline" onClick={() => setManage(true)} className="gap-1.5"><FolderCog className="h-4 w-4" aria-hidden />Categories</Button> : null}
+                            {canWrite ? <Button asChild className="gap-1.5"><Link href="/knowledge-base/new"><Plus className="h-4 w-4" aria-hidden />New article</Link></Button> : null}
                         </>
                     ) : null
                 }
