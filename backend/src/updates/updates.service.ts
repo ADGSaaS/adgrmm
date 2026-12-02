@@ -64,6 +64,17 @@ export function normalizeSettings(current: UpdateSettings, input: Record<string,
     return next;
 }
 
+/**
+ * Managed-updates mode (ADG_MANAGED_UPDATES=1, written by the installer when ADG_MANAGED=1). The install is upgraded from outside
+ * (ADG RMM Cloud's control plane, in its own maintenance window), so this server never checks for releases, never offers an upgrade
+ * and refuses every write on this page. Nothing here makes a network call or touches the database in that mode.
+ */
+export function isManagedUpdates(env: NodeJS.ProcessEnv = process.env): boolean {
+    return /^(1|true|yes|on)$/i.test(String(env.ADG_MANAGED_UPDATES ?? "").trim());
+}
+const MANAGED_MESSAGE = "Updates are managed by your provider. This console is upgraded automatically in a maintenance window.";
+const refuseManaged = (): never => { throw new ForbiddenException(MANAGED_MESSAGE); };
+
 /** Everything the web app needs to know about the updater, from files and the environment. No database. */
 export function updaterEnv(env: NodeJS.ProcessEnv = process.env) {
     const dir = String(env.ADG_UPDATER_DIR ?? "").trim() || null;
@@ -100,7 +111,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     /* ------------------------------ lifecycle ------------------------------ */
 
     onModuleInit() {
-        if (isDemoMode()) return;
+        if (isDemoMode() || isManagedUpdates()) return;
         const delayMs = Math.max(0, Number(process.env.ADG_UPDATE_STARTUP_DELAY_SECONDS ?? 90)) * 1000;
         this.startup = setTimeout(() => { void this.tick(true); }, delayMs);
         this.startup.unref?.();
@@ -116,7 +127,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     /** One pass of the scheduler. Public so tests can drive it. */
     async tick(startup = false, now = new Date()): Promise<void> {
-        if (this.ticking || isDemoMode()) return;
+        if (this.ticking || isDemoMode() || isManagedUpdates()) return;
         this.ticking = true;
         try {
             await this.reconcile(now).catch((e) => this.log.warn(`Could not follow the upgrade: ${(e as Error).message}`));
@@ -147,6 +158,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     }
 
     async saveSettings(input: Record<string, unknown>, actor: Actor, req?: any): Promise<UpdateSettings> {
+        if (isManagedUpdates()) return refuseManaged();
         if (isDemoMode()) throw new ForbiddenException("That is switched off in the demo.");
         const before = await this.getSettings();
         const next = normalizeSettings(before, input);
@@ -180,6 +192,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     /** "Check now". Answers with what is stored when asked again within moments. */
     async checkNow(now = new Date()): Promise<{ checked: boolean; reason?: string }> {
+        if (isManagedUpdates()) return refuseManaged();
         if (isDemoMode()) throw new ForbiddenException("The update check is switched off in the demo.");
         const settings = await this.getSettings();
         if (!this.checksEnabled(settings)) return { checked: false, reason: this.envOff() ? "The update check is switched off by the server's settings file (ADG_UPDATE_CHECK=off)." : "The update check is switched off." };
@@ -191,6 +204,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     /** Runs one check and stores the answer. At most one runs at a time. Never throws. */
     runCheck(now = new Date()): Promise<void> {
+        if (isManagedUpdates()) return Promise.resolve();
         if (this.checking) return this.checking;
         this.checking = (async () => {
             const source = sourceFromEnv();
@@ -243,6 +257,8 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     /** The complete picture for Administration > Updates. */
     async status(opts: { log?: boolean; canUpgrade?: boolean; now?: Date } = {}) {
+        // Managed: the version and the flag, nothing else (no database, no files, no network).
+        if (isManagedUpdates()) return { managed: true as const, version: installedVersion().version };
         const now = opts.now ?? new Date();
         await this.reconcile(now).catch(() => { });
         const settings = await this.getSettings();
@@ -293,6 +309,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     /** The banner: whether to show it to this person, and its text. */
     async banner(userId: string | null, canUpgrade: boolean) {
+        if (isManagedUpdates()) return { managed: true as const, show: false as const };
         const cur = installedVersion();
         const state = await this.getCheckState();
         const latest = state.latest;
@@ -308,6 +325,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     }
 
     async dismiss(userId: string, version: string) {
+        if (isManagedUpdates()) return refuseManaged();
         await this.prisma.$executeRaw`INSERT INTO public.update_dismissals (user_id, version) VALUES (${userId}::uuid, ${version}) ON CONFLICT DO NOTHING`;
         // only the newest few rows per person are worth keeping
         await this.prisma.$executeRaw`
@@ -323,6 +341,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
      * one running. Only one upgrade at a time: while a request file exists or a run is open, another is refused.
      */
     async requestUpgrade(version: string, kind: "manual" | "auto", actor: Actor, req?: any, now = new Date()): Promise<{ runId: string; nonce: string; toVersion: string; fromVersion: string }> {
+        if (isManagedUpdates()) return refuseManaged();
         const refuse = async (message: string, status: "conflict" | "bad" | "forbidden" = "conflict"): Promise<never> => {
             await this.audit.record({
                 action: "system.upgrade.request", category: "settings", outcome: "failure", actorUserId: actor.id, actorEmail: actor.email, targetType: "system", targetId: version, req,
@@ -372,7 +391,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
     /** Brings the open run up to date with the helper's status.json, and ends it (audit, email) once the helper says it is over. */
     async reconcile(now = new Date()): Promise<void> {
         const { dir } = updaterEnv();
-        if (!dir) return;
+        if (!dir || isManagedUpdates()) return;
         const run = (await this.prisma.$queryRaw<RunRow[]>`SELECT * FROM public.update_runs WHERE outcome IN ('requested', 'running') ORDER BY requested_at DESC LIMIT 1`)[0];
         if (!run) return;
         const st = readStatusFile(dir);
@@ -451,6 +470,7 @@ export class UpdatesService implements OnModuleInit, OnModuleDestroy {
 
     async autoUpgradeTick(now = new Date()): Promise<{ started: boolean; reason: string }> {
         if (isDemoMode()) return { started: false, reason: "demo" };
+        if (isManagedUpdates()) return { started: false, reason: "managed" };
         const settings = await this.getSettings();
         if (!settings.autoUpgrade) return { started: false, reason: "off" };
         if (!this.checksEnabled(settings)) return { started: false, reason: "check-off" };

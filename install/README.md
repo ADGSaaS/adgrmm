@@ -44,6 +44,7 @@ sudo bash /opt/adgrmm/install.sh upgrade           # latest release; backs up th
 sudo bash /opt/adgrmm/install.sh upgrade --version 1.4.0
 sudo bash /opt/adgrmm/current/install.sh updater   # lets Administration > Updates upgrade this server (new installs have it already)
 sudo bash /opt/adgrmm/install.sh reconfigure       # new web address or portal address
+sudo bash /opt/adgrmm/install.sh managed on|off    # providers: updates are managed from outside (see below)
 sudo bash /opt/adgrmm/install.sh uninstall         # you choose whether to keep your data
 ```
 
@@ -148,6 +149,7 @@ The file holds `KEY=VALUE` lines. It is never run as a script, only read, and un
 | `COMPANY`, `ADMIN_FIRST`, `ADMIN_LAST`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | The company and the first administrator (the password needs at least 10 characters). |
 | `SMTP_HOST`, `SMTP_SECURITY`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, `SEND_TEST_EMAIL` | Optional email sending. |
 | `PORTAL_DOMAIN` | Optional customer portal address. |
+| `MANAGED` | `1` for provider-managed updates (same as `ADG_MANAGED=1`; see below). |
 | `CUSTOMER`, `SITE` | Optional first customer and site. |
 
 `--yes` answers the confirmation questions of the other commands too, so `upgrade` and `uninstall` also run without a terminal. `uninstall` deletes data only when you give `--yes` together with `--purge`; with `--yes` alone it keeps the data.
@@ -155,3 +157,15 @@ The file holds `KEY=VALUE` lines. It is never run as a script, only read, and un
 ## Upgrading from the console
 
 Administration > Updates shows when a newer stable release exists and has an **Upgrade now** button (Owner, or anyone given the "Upgrade the server" right). It works through a small root helper (`adgrmm-updater.path` and `.service`, installed by `install.sh install`, refreshed by every `upgrade`, or added to an existing install with `install.sh updater`). The helper checks the release itself and then runs `install.sh upgrade --version X --yes`, so the database backup, checksum check and rollback are the same as on the command line. The server needs systemd for this; otherwise the page shows the command to run. Set `ADG_UPDATE_CHECK=off` in `config/adgrmm.env` for a server that must never call out. Details: [docs/changes/updater.md](../docs/changes/updater.md).
+
+## Managed updates (providers)
+
+A provider that upgrades its installs from outside (ADG RMM Cloud's control plane, with canary installs and maintenance windows) runs them in managed mode, so the console offers no upgrade of its own. Set `ADG_MANAGED=1` for `install.sh` (install, `upgrade`, `reconfigure`); it is remembered as `MANAGED=1` in `install.conf`, and `ADG_MANAGED=0` turns it off. In managed mode no console upgrade helper is installed and an existing one (units, root script, inbox folder) is removed, the backend gets `ADG_MANAGED_UPDATES=1` and shows no update check, banner or Upgrade button, `status` says "Updates are managed by the provider (control plane)", and `install.sh updater` refuses. `install.sh upgrade` on the command line works as always.
+
+To convert an install that already exists, without waiting for an upgrade:
+
+```bash
+sudo ADG_HOME=/opt/adgrmm-acme ADG_PROJECT=acme bash install.sh managed on    # off to go back
+```
+
+It saves the flag, removes the helper, rewrites the backend's environment and restarts the backend. Details and tests: [docs/changes/managed.md](../docs/changes/managed.md).

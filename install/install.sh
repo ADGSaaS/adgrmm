@@ -12,6 +12,7 @@
 #   install.sh status         what is running and whether it is healthy;  status --logs  also writes a support bundle
 #   install.sh reconfigure    change the web address or the portal address after installing
 #   install.sh updater        install the helper that lets the console's "Upgrade now" button run upgrades (needs systemd)
+#   install.sh managed on|off provider-managed updates (ADG RMM Cloud): no console upgrades, the provider upgrades from outside
 #   install.sh uninstall      stop and remove ADG RMM; you choose whether to keep your data
 #   install.sh help
 #
@@ -19,7 +20,7 @@
 #          --answers FILE (install without questions, from KEY=VALUE lines)   --delete-answers   --yes (confirm prompts)
 # Environment: ADG_RELEASE_BASE (download from your own web server instead of GitHub), GITHUB_TOKEN (private repository),
 #              ADG_REPO (owner/name), ADG_HOME (install folder, default /opt/adgrmm), ADG_PROJECT and ADG_API_PORT
-#              (several Docker installs on one server).
+#              (several Docker installs on one server), ADG_MANAGED=1|0 (provider-managed updates, kept in install.conf).
 #
 # Everything is inside functions and main runs last, so a download that stops half way runs nothing.
 
@@ -53,6 +54,7 @@ WITH_LOGS=0
 PURGE=""
 FORCE=0
 RECONFIGURE=0
+MANAGED_ARG=""
 # Unattended use: an answers file replaces the questions, and --yes answers the confirmations.
 ANSWERS_FILE="${ADG_ANSWERS:-}"
 DELETE_ANSWERS="${ADG_DELETE_ANSWERS:-0}"
@@ -163,6 +165,49 @@ conf_set() {
     grep -v "^$k=" "$CONF" >"$tmp" || true
     printf '%s=%s\n' "$k" "$v" >>"$tmp"
     cat "$tmp" >"$CONF"; rm -f "$tmp"
+}
+
+# ------------------------------------------------------------------ managed updates
+# Managed mode (ADG_MANAGED=1, kept as MANAGED=1 in install.conf; ADG_MANAGED=0 turns it off): a provider (ADG RMM Cloud's control
+# plane) upgrades this install from outside, so there is no console upgrade helper, the backend is told (ADG_MANAGED_UPDATES=1 in
+# config/adgrmm.env) and 'install.sh updater' refuses. The command line 'install.sh upgrade' keeps working. See docs/changes/managed.md.
+MANAGED=0
+is_managed() { [ "$MANAGED" = 1 ]; }
+# The environment (or a MANAGED line in an answers file) is remembered; without either, the remembered value applies.
+managed_resolve() {
+    local v="${ADG_MANAGED:-}"
+    if [ -z "$v" ] && [ -n "$ANSWERS_FILE" ] && [ -f "$ANSWERS_FILE" ]; then v="$(sed -n 's/^MANAGED=\(.*\)$/\1/p' "$ANSWERS_FILE" | tail -n 1 | tr -d '\r')"; fi
+    case "${v,,}" in
+        1|true|yes|on) conf_set MANAGED 1 ;;
+        0|false|no|off) conf_set MANAGED 0 ;;
+    esac
+    case "$(conf_get MANAGED)" in 1|true|yes|on) MANAGED=1 ;; *) MANAGED=0 ;; esac
+}
+# Drop (or set) a line of the backend's environment file in place (owner and mode stay). No file, no change.
+env_file_drop() { # KEY...
+    local f="$ADG_HOME/config/adgrmm.env" tmp k re=""
+    [ -f "$f" ] || return 0
+    for k in "$@"; do re="$re${re:+|}$k"; done
+    tmp="$(mktemp)"; grep -v -E "^($re)=" "$f" >"$tmp" || true
+    cat "$tmp" >"$f"; rm -f "$tmp"
+}
+env_file_set() { # KEY VALUE
+    local f="$ADG_HOME/config/adgrmm.env"
+    [ -f "$f" ] || return 0
+    env_file_drop "$1"; printf '%s=%s\n' "$1" "$2" >>"$f"
+}
+# Removes the console upgrade helper of this install: the systemd path and service units, the root helper script and the folder the
+# console wrote requests into. Safe to run when nothing is installed. The units are in ADG_UPDATER_UNITDIR when a test sets it.
+remove_updater_helper() {
+    local unit="adgrmm-updater" ud="${ADG_UPDATER_UNITDIR:-/etc/systemd/system}" had=0
+    [ "$ADG_PROJECT_NAME" = adgrmm ] || unit="$unit-$ADG_PROJECT_NAME"
+    if [ -e "$ud/$unit.path" ] || [ -e "$ud/$unit.service" ] || [ -e "$ADG_HOME/updater" ] || [ -e "$ADG_HOME/data/updater" ]; then had=1; fi
+    if command -v systemctl >/dev/null 2>&1; then systemctl disable --now "$unit.path" >/dev/null 2>&1 || true; fi
+    rm -f "$ud/$unit.path" "$ud/$unit.service"
+    rm -rf "$ADG_HOME/updater" "$ADG_HOME/data/updater"
+    if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi
+    [ "$had" = 0 ] || ok "Console upgrades removed (updates are managed by the provider)"
+    return 0
 }
 
 # ------------------------------------------------------------------ checks
@@ -451,7 +496,7 @@ need_ans() { local v; v="$(ans "$1")"; [ -n "$v" ] || die "The answers file need
 # Takes the place of wizard(): reads KEY=VALUE lines from the answers file, checks them the way the questions would,
 # and sets the same variables. Nothing is asked and nothing is run through a shell, so the file cannot run commands.
 wizard_from_file() {
-    local allowed="MODE DOMAIN TLS EDGE_PORT PUBLIC_HTTPS PROXY_ON_OTHER_MACHINE ACME_EMAIL DB_MODE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD DB_SSL COMPANY ADMIN_FIRST ADMIN_LAST ADMIN_EMAIL ADMIN_PASSWORD SMTP_HOST SMTP_SECURITY SMTP_PORT SMTP_USER SMTP_PASSWORD SMTP_FROM SEND_TEST_EMAIL PORTAL_DOMAIN CUSTOMER SITE" k perm
+    local allowed="MODE DOMAIN TLS EDGE_PORT PUBLIC_HTTPS PROXY_ON_OTHER_MACHINE ACME_EMAIL DB_MODE DB_HOST DB_PORT DB_NAME DB_USER DB_PASSWORD DB_SSL COMPANY ADMIN_FIRST ADMIN_LAST ADMIN_EMAIL ADMIN_PASSWORD SMTP_HOST SMTP_SECURITY SMTP_PORT SMTP_USER SMTP_PASSWORD SMTP_FROM SEND_TEST_EMAIL PORTAL_DOMAIN CUSTOMER SITE MANAGED" k perm
     [ -f "$ANSWERS_FILE" ] || die "The answers file $ANSWERS_FILE does not exist."
     perm="$(stat -c %a "$ANSWERS_FILE" 2>/dev/null || echo 777)"
     case "$perm" in 600|400) ;; *) die "The answers file holds a password, so only its owner may read it (chmod 600 $ANSWERS_FILE)." ;; esac
@@ -588,7 +633,8 @@ write_backend_env() {
         echo "TURN_PROVIDER=none"
         echo "AUDIT_RETENTION_DAYS=365"
         # Where the console finds the upgrade helper, and the release source it checks for new versions (see install/updater/).
-        echo "ADG_HOME=$ADG_HOME"; echo "ADG_UPDATER_DIR=$([ "$mode" = docker ] && echo /data/updater || echo "$ADG_HOME/data/updater")"
+        echo "ADG_HOME=$ADG_HOME"
+        if is_managed; then echo "ADG_MANAGED_UPDATES=1"; else echo "ADG_UPDATER_DIR=$([ "$mode" = docker ] && echo /data/updater || echo "$ADG_HOME/data/updater")"; fi
         [ -z "$ADG_RELEASE_BASE" ] || echo "ADG_RELEASE_BASE=$ADG_RELEASE_BASE"
         [ -z "$ADG_REPO_GIVEN" ] || echo "ADG_REPO=$ADG_REPO_GIVEN"
         echo "CHECK_RUNS_RETENTION_DAYS=14"
@@ -753,7 +799,9 @@ install_docker_engine() {
 dc() { docker compose -f "$ADG_HOME/docker-compose.yml" --env-file "$ADG_HOME/config/compose.env" "$@"; }
 
 write_compose() {
-    local ver="$1" edge_publish tls_block="" pg_block="" depends=""
+    local ver="$1" edge_publish tls_block="" pg_block="" depends="" updater_mount=""
+    # The helper's folder is only mounted when console upgrades exist (not in managed mode).
+    is_managed || updater_mount="      - $ADG_HOME/data/updater:/data/updater"
     mkdir -p "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/data/caddy" "$ADG_HOME/data/caddy-config" "$ADG_HOME/data/agent-packages"
     chown -R 1000:1000 "$ADG_HOME/data/uploads" "$ADG_HOME/data/config" "$ADG_HOME/data/var" "$ADG_HOME/data/agent-packages" "$ADG_HOME/secrets"
     if [ "$TLS" = 2 ]; then edge_publish="\"$BIND_EDGE:$EDGE_PORT:8080\""; else edge_publish="\"127.0.0.1:$EDGE_PORT:8080\""; fi
@@ -797,7 +845,7 @@ $depends
       - $ADG_HOME/secrets:/secrets
       - $ADG_HOME/data/agent-packages:/opt/adgrmm/agent-packages
       - $ADG_HOME/config:/config:ro
-      - $ADG_HOME/data/updater:/data/updater
+$updater_mount
   adg-frontend:
     image: adgrmm-frontend:\${ADG_VERSION}
     restart: unless-stopped
@@ -1168,6 +1216,7 @@ cmd_install() {
     if [ -n "$(conf_get MODE)" ]; then warn "A previous install did not finish. Your earlier answers are offered as defaults."; fi
     check_connectivity
     if [ -n "$ANSWERS_FILE" ]; then wizard_from_file; else wizard; fi
+    managed_resolve
     if [ -z "$(conf_get INSTALLED)" ] && [ -z "$(conf_get PREVIOUS_RUN)" ]; then preflight_ports; else info "Skipping the port check: a previous run may be using them."; fi
     conf_set PREVIOUS_RUN 1
     AGENT_COMMANDS=()
@@ -1224,6 +1273,7 @@ load_state() {
     # Upgrades come from where the installation came from, unless told otherwise.
     [ -n "$ADG_RELEASE_BASE" ] || ADG_RELEASE_BASE="$(conf_get RELEASE_BASE)"
     if [ -z "$ADG_REPO_GIVEN" ] && [ -n "$(conf_get REPO)" ]; then ADG_REPO="$(conf_get REPO)"; fi
+    managed_resolve
 }
 
 cmd_upgrade() {
@@ -1320,6 +1370,13 @@ install_updater() {
     if [ -s "$dir/install.sh" ] && ! cmp -s "$dir/install.sh" "$ADG_HOME/install.sh"; then
         cp "$dir/install.sh" "$ADG_HOME/.install.sh.new" && chmod 700 "$ADG_HOME/.install.sh.new" && mv -f "$ADG_HOME/.install.sh.new" "$ADG_HOME/install.sh" || true
     fi
+    # Managed updates: no helper (an existing one is removed) and the backend is told; the file is edited in place because an upgrade
+    # does not rewrite it.
+    if is_managed; then
+        remove_updater_helper; env_file_drop ADG_UPDATER_DIR; env_file_set ADG_MANAGED_UPDATES 1
+        return 0
+    fi
+    env_file_drop ADG_MANAGED_UPDATES
     [ -f "$dir/updater/install-updater.sh" ] || return 0
     if out="$(bash "$dir/updater/install-updater.sh" --home "$ADG_HOME" --mode "$MODE" --project "$ADG_PROJECT_NAME" 2>&1)"; then
         printf '%s\n' "$out" >>"$LOG"; ok "Console upgrades are set up"
@@ -1340,6 +1397,7 @@ prune_releases() {
 cmd_updater() {
     preflight; load_state
     [ "$(conf_get INSTALLED)" = 1 ] || die "ADG RMM is not installed here."
+    is_managed && die "Updates are managed by the provider (control plane), so this server has no console upgrade helper. To change that: sudo bash $ADG_HOME/install.sh managed off"
     local dir; dir="$(readlink -f "$ADG_HOME/current")"
     [ -f "$dir/updater/install-updater.sh" ] || die "This version has no upgrade helper. Upgrade first: sudo bash $ADG_HOME/install.sh upgrade"
     title "Setting up console upgrades"
@@ -1349,6 +1407,26 @@ cmd_updater() {
     if [ "$MODE" = docker ]; then write_compose "$CURRENT_VERSION"; dc up -d >>"$LOG" 2>&1 || true; else systemctl restart adgrmm-backend >>"$LOG" 2>&1 || true; fi
     wait_healthy || warn "The API is slow to start; check: sudo bash $ADG_HOME/install.sh status"
     ok "Done. Administration > Updates can now upgrade this server."
+}
+
+# Switches an existing install between managed updates and its own console upgrades without waiting for an upgrade: sets the flag,
+# removes (or installs) the helper, rewrites the backend's environment and restarts the backend. Needs no download.
+cmd_managed() {
+    preflight; load_state
+    [ "$(conf_get INSTALLED)" = 1 ] || die "ADG RMM is not installed here."
+    case "$MANAGED_ARG" in
+        on) MANAGED=1 ;;
+        off) MANAGED=0 ;;
+        "") if is_managed; then say "Updates are managed by the provider (control plane)."; else say "Updates are not managed: the console can upgrade this server."; fi; return 0 ;;
+        *) die "Use: install.sh managed on|off" ;;
+    esac
+    conf_set MANAGED "$MANAGED"
+    local dir; dir="$(readlink -f "$ADG_HOME/current")"
+    install_updater "$dir"
+    # The backend reads the setting when it starts (Docker: the mount of the helper's folder goes or comes back with the compose file).
+    if [ "$MODE" = docker ]; then write_compose "$CURRENT_VERSION"; dc up -d --force-recreate adg-backend >>"$LOG" 2>&1 || true; else systemctl restart adgrmm-backend >>"$LOG" 2>&1 || true; fi
+    wait_healthy || warn "The API is slow to start; check: sudo bash $ADG_HOME/install.sh status"
+    if is_managed; then ok "Updates are now managed by the provider."; else ok "Updates are no longer managed here; Administration > Updates can upgrade this server."; fi
 }
 
 cmd_reconfigure() {
@@ -1398,7 +1476,8 @@ cmd_status() {
     if curl -fsS --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null || curl -fsSk --max-time 10 -o /dev/null "$PUBLIC_URL/login" 2>/dev/null; then ok "$PUBLIC_URL is reachable from this server"; else warn "$PUBLIC_URL is not reachable from this server (DNS, firewall, certificate or proxy)"; fi
     [ -s "$ADG_HOME/secrets/data-encryption.key" ] && ok "Data encryption key present" || warn "Data encryption key is missing"
     say "Agent packages ($(pkg_dir)):"; pkg_report
-    if [ -f "$ADG_HOME/data/updater/helper.json" ]; then ok "Upgrade helper installed (the console can upgrade this server)"; else info "Upgrade helper not installed; to let the console upgrade this server run: sudo bash $ADG_HOME/current/install.sh updater"; fi
+    if is_managed; then ok "Updates are managed by the provider (control plane)"
+    elif [ -f "$ADG_HOME/data/updater/helper.json" ]; then ok "Upgrade helper installed (the console can upgrade this server)"; else info "Upgrade helper not installed; to let the console upgrade this server run: sudo bash $ADG_HOME/current/install.sh updater"; fi
     printf '  Disk free on %s: %s\n' "$ADG_HOME" "$(df -h "$ADG_HOME" | awk 'NR==2 {print $4}')"
     [ "$WITH_LOGS" = 1 ] && support_bundle
     return "$bad"
@@ -1476,7 +1555,7 @@ cmd_uninstall() {
     fi
 }
 
-usage() { sed -n '2,22p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,23p' "$0" 2>/dev/null | sed 's/^# \{0,1\}//'; }
 
 main() {
     trap 'on_error $LINENO' ERR
@@ -1486,7 +1565,8 @@ main() {
     local cmd=install
     while [ $# -gt 0 ]; do
         case "$1" in
-            install|upgrade|status|uninstall|reconfigure|updater) cmd="$1" ;;
+            install|upgrade|status|uninstall|reconfigure|updater|managed) cmd="$1" ;;
+            on|off) MANAGED_ARG="$1" ;;
             help|-h|--help) usage; exit 0 ;;
             --mode) WANT_MODE="${2:-}"; shift ;;
             --answers) ANSWERS_FILE="${2:-}"; shift ;;
@@ -1512,6 +1592,7 @@ main() {
         uninstall) cmd_uninstall ;;
         reconfigure) cmd_reconfigure ;;
         updater) cmd_updater ;;
+        managed) cmd_managed ;;
     esac
 }
 

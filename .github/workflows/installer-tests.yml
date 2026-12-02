@@ -20,3 +20,5 @@ jobs:
         run: bash -n install/install.sh
       - name: Agent package slots
         run: bash install/test/agent-slots.test.sh
+      - name: Managed updates mode
+        run: bash install/test/managed.test.sh

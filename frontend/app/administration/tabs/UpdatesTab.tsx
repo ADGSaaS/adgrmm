@@ -71,6 +71,8 @@ export default function UpdatesTab({ push }: { push: ToastFn }) {
     const canUpgradePerm = hasPerm(user?.permissions, "system.upgrade");
 
     const [data, setData] = React.useState<Status | null>(null);
+    // Managed mode: the provider upgrades this console, so the page only explains that (the server answers {managed: true, version}).
+    const [managed, setManaged] = React.useState<{ version: string } | null>(null);
     const [error, setError] = React.useState<string | null>(null);
     const [busy, setBusy] = React.useState<"check" | "upgrade" | "settings" | null>(null);
     const [confirmOpen, setConfirmOpen] = React.useState(false);
@@ -91,11 +93,12 @@ export default function UpdatesTab({ push }: { push: ToastFn }) {
 
     const load = React.useCallback(async (): Promise<Status | null> => {
         try {
-            const s = await jfetch<Status>("/api/admin/updates");
-            apply(s);
+            const s = await jfetch<Status | { managed: true; version: string }>("/api/admin/updates");
+            if ((s as { managed?: boolean }).managed === true) { setManaged({ version: String((s as { version?: string }).version ?? "") }); setError(null); setOffline(null); return null; }
+            apply(s as Status);
             setError(null);
             setOffline(null);
-            return s;
+            return s as Status;
         } catch (e) {
             // While an upgrade runs the server restarts: not being able to reach it is expected, so keep asking.
             setOffline((o) => ({ since: o?.since ?? Date.now(), tries: (o?.tries ?? 0) + 1 }));
@@ -166,6 +169,20 @@ export default function UpdatesTab({ push }: { push: ToastFn }) {
         finally { setBusy(null); }
     };
     const edit = (patch: Partial<Status["settings"]>) => { setForm((f) => (f ? { ...f, ...patch } : f)); setDirty(true); dirtyRef.current = true; };
+
+    if (managed) {
+        return (
+            <AdminTab>
+                <AdminTabHeader icon={ArrowUpCircle} title="Updates" description="Which version of ADG RMM is installed." />
+                <AdminSection title="Version">
+                    <div data-testid="updates-managed">
+                        <p className="text-sm">Updates are managed for you. Your provider keeps this console up to date automatically in a maintenance window.</p>
+                        <p className="mt-2 text-sm text-muted-foreground">Current version <span className="font-medium text-foreground" data-testid="updates-managed-version">{managed.version}</span></p>
+                    </div>
+                </AdminSection>
+            </AdminTab>
+        );
+    }
 
     if (!data) {
         return (

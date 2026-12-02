@@ -26,6 +26,10 @@ Administration > Updates.
 - **Audit**: `system.upgrade.request` (who, from, to, kind; refusals as failures), `system.upgrade.result` (outcome, exit code, rolled back),
   `system.update_settings.change`.
 
+## Managed installs
+
+Installs that a provider upgrades from outside (ADG RMM Cloud) run in **managed updates** mode (`ADG_MANAGED=1` for the installer): no helper is installed (an existing one is removed), the backend does not check for releases and refuses every write on this page, the banner and dot never show and Administration > Updates shows only a card saying the provider keeps the console up to date. See [managed.md](managed.md).
+
 ## How the upgrade runs
 
 The server (a container in Docker mode, an unprivileged user in native mode) cannot run the installer. A small root helper does:

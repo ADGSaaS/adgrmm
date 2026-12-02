@@ -8,6 +8,8 @@ import { useMe } from "@/lib/use-me";
 import { hasPerm } from "@/lib/permissions";
 
 export type UpdateBanner = {
+    /** Managed updates: the provider upgrades this install; there is never a banner or a dot. */
+    managed?: boolean;
     show: boolean;
     available: boolean;
     dismissed: boolean;
@@ -30,7 +32,7 @@ async function load(force = false): Promise<void> {
     if (!force && Date.now() - loadedAt < REFRESH_MS) return;
     if (inflight) return inflight;
     inflight = jfetch<UpdateBanner>("/api/admin/updates/banner")
-        .then((b) => { current = b && typeof b === "object" ? b : null; })
+        .then((b) => { current = b && typeof b === "object" && !b.managed ? b : null; })
         .catch(() => { current = null; /* not allowed, demo, or the server is busy: show nothing */ })
         .finally(() => { loadedAt = Date.now(); inflight = null; listeners.forEach((l) => l()); });
     return inflight;
